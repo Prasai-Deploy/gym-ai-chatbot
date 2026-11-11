@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { billingApi } from '../../../api/billingApi';
 import { useEntitlement } from '../../../hooks/useEntitlement';
@@ -11,6 +11,31 @@ declare global {
   }
 }
 
+/**
+ * Safe, idempotent Razorpay Checkout SDK Script Loader.
+ * Dynamically injects checkout.js if not already present on window.
+ */
+const loadRazorpayScript = (): Promise<boolean> => {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && window.Razorpay) {
+      resolve(true);
+      return;
+    }
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+};
+
 export const PricingPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -18,6 +43,11 @@ export const PricingPage: React.FC = () => {
   const [interval, setInterval] = useState<'monthly' | 'yearly'>('yearly');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Pre-load Razorpay Checkout script when PricingPage mounts
+  useEffect(() => {
+    loadRazorpayScript().catch(() => {});
+  }, []);
 
   const handleCheckout = async () => {
     if (!user) {
@@ -28,6 +58,12 @@ export const PricingPage: React.FC = () => {
     try {
       setIsLoading(true);
       setError(null);
+
+      // Ensure Razorpay SDK script is loaded
+      const scriptReady = await loadRazorpayScript();
+      if (!scriptReady || !window.Razorpay) {
+        throw new Error('Razorpay payment gateway script could not be loaded. Please check your internet connection or ad-blocker.');
+      }
 
       // Create Razorpay Subscription Checkout Order with server-authoritative pricing
       const res = await billingApi.createRazorpayCheckout(interval);
@@ -45,7 +81,7 @@ export const PricingPage: React.FC = () => {
               if (!response?.razorpay_payment_id || !response?.razorpay_signature) {
                 throw new Error('Payment transaction returned missing cryptographic signature');
               }
-              // Verify Payment Signature on Backend
+              // Verify Payment Signature on Backend using HMAC SHA-256
               await billingApi.verifyRazorpayPayment({
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_subscription_id: response.razorpay_subscription_id || res.subscriptionId,
@@ -58,22 +94,19 @@ export const PricingPage: React.FC = () => {
             }
           },
           prefill: {
-            name: 'STRIVA Athlete',
+            name: user.name || 'STRIVA Athlete',
+            email: user.email || '',
           },
           theme: {
             color: '#F97316',
           },
         };
 
-        if (window.Razorpay) {
-          const rzp = new window.Razorpay(options);
-          rzp.on('payment.failed', function (response: any) {
-            setError(`Payment declined: ${response?.error?.description || 'Transaction unsuccessful'}`);
-          });
-          rzp.open();
-        } else {
-          setError('Razorpay Checkout SDK is unavailable. Please check your connection or ad-blocker settings.');
-        }
+        const rzp = new window.Razorpay(options);
+        rzp.on('payment.failed', function (response: any) {
+          setError(`Payment declined: ${response?.error?.description || 'Transaction unsuccessful'}`);
+        });
+        rzp.open();
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to initiate checkout. Please try again.');
@@ -117,7 +150,7 @@ export const PricingPage: React.FC = () => {
         <div className="text-center space-y-3 pt-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 text-xs font-semibold">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>14-Day Free Trial Included</span>
+            <span>14-Day Free Trial on Initial Signup</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white font-display">

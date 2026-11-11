@@ -6,13 +6,13 @@ import { useAuth } from '../context/AuthContext';
 import { Navigate, useNavigate, useLocation, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { LOGIN_BACKGROUND_VIDEO } from '../config/loginBackground';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CreditCard } from 'lucide-react';
 
 export function Login() {
   const [demoLoading, setDemoLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [videoError, setVideoError] = useState(false);
-  const { user, loading, setUser, rehydrate } = useAuth();
+  const { user, loading, rehydrate } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as any)?.from?.pathname || '/v3/dashboard';
@@ -47,12 +47,12 @@ export function Login() {
     return <Navigate to={from} replace />;
   }
 
-  // Google login via Supabase OAuth flow
+  // Google login via Supabase OAuth flow (creates account + 14-day trial if new)
   const handleLogin = async () => {
     try {
       setGoogleLoading(true);
       const redirectOrigin = window.location.origin;
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo: `${redirectOrigin}/auth/callback`,
@@ -65,7 +65,6 @@ export function Login() {
       }
     } catch (err: any) {
       console.error('Google login exception:', err);
-      // Fallback to backend redirect if needed
       window.location.href = '/auth/google';
     } finally {
       setGoogleLoading(false);
@@ -153,6 +152,12 @@ export function Login() {
           </p>
         </div>
 
+        {/* 14-Day Free Trial Global Announcement Pill */}
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 text-xs font-semibold shadow-sm">
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>Includes 14-Day Free Trial on Signup</span>
+        </div>
+
         {/* Actions Card */}
         <div className="w-full rounded-2xl bg-[#11141D] border border-white/[0.08] p-6 flex flex-col gap-4 shadow-xl">
           <button
@@ -164,6 +169,10 @@ export function Login() {
             <img src="https://www.google.com/favicon.ico" className="w-4 h-4" alt="Google" />
             <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
           </button>
+
+          <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">
+            Global access for all athletes. Signing in with Google creates your account and starts your 14-day free trial. No credit card required.
+          </p>
 
           <div className="flex items-center gap-3 my-1">
             <div className="flex-1 h-px bg-white/[0.06]" />
@@ -187,14 +196,24 @@ export function Login() {
           </span>
         </div>
 
-        {/* Back to Public Home */}
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors cursor-pointer py-1 px-3 rounded-lg hover:bg-white/[0.04]"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to STRIVA Home</span>
-        </Link>
+        {/* Quick Links: Pricing & Home */}
+        <div className="flex items-center gap-4 text-xs font-medium text-slate-400">
+          <Link
+            to="/pricing"
+            className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer py-1 px-2.5 rounded-lg hover:bg-white/[0.04]"
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>View Plans (₹799/mo)</span>
+          </Link>
+          <span>•</span>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer py-1 px-2.5 rounded-lg hover:bg-white/[0.04]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to STRIVA Home</span>
+          </Link>
+        </div>
 
         {/* Footer */}
         <div className="flex items-center gap-1.5 text-xs text-slate-500">

@@ -1,53 +1,26 @@
 import axios from 'axios';
 
+/**
+ * STRIVA V2 — Global HTTP Interceptor
+ *
+ * In STRIVA V2's global self-service model, errors (including 403 SubscriptionRequiredError
+ * and 401 AuthError) propagate cleanly to frontend callers and React Query hooks.
+ * Obsolete redirects to legacy gym-approval gates (/membership-required) are removed
+ * to ensure users are guided through self-service trial and billing flows.
+ */
+
 // ─── 1. Axios Response Interceptor ──────────────────────────────────────────
 axios.interceptors.response.use(
   (response) => response,
   (error) => {
-    const message = error.response?.data?.message || error.response?.data?.error;
-
-    if (
-      message === "Access denied by administrator" ||
-      message === "Membership required" ||
-      message === "Inactive member"
-    ) {
-      window.location.href = "/membership-required";
-      return new Promise(() => {}); // Stop request chain
-    }
-
+    // Propagate all API errors to application callers and React Query boundaries
     return Promise.reject(error);
   }
 );
 
 // ─── 2. Global Fetch Interceptor ─────────────────────────────────────────────
+// Preserved for standard fetch callers; passes responses through without disruptive page hijacking
 const originalFetch = window.fetch;
 window.fetch = async function (...args) {
-  try {
-    const response = await originalFetch(...args);
-
-    // Inspect json response body for authorization/membership error messages
-    const clonedResponse = response.clone();
-    try {
-      const contentType = clonedResponse.headers.get("content-type");
-      if (contentType && contentType.includes("application/json")) {
-        const data = await clonedResponse.json();
-        const message = data?.message || data?.error;
-        
-        if (
-          message === "Access denied by administrator" ||
-          message === "Membership required" ||
-          message === "Inactive member"
-        ) {
-          window.location.href = "/membership-required";
-          return new Promise(() => {}); // Stop request chain
-        }
-      }
-    } catch {
-      // Ignore reading or parsing errors
-    }
-
-    return response;
-  } catch (error) {
-    throw error;
-  }
+  return originalFetch(...args);
 };

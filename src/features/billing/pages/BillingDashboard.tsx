@@ -150,6 +150,27 @@ export const BillingDashboard: React.FC = () => {
           </div>
         )}
 
+        {/* Expired Trial Dedicated Callout */}
+        {isExpired && (
+          <div className="bg-orange-500/10 border border-orange-500/30 text-orange-200 text-xs sm:text-sm p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-bold text-white text-sm">Your 14-Day Free Trial Has Concluded</h4>
+                <p className="text-slate-400 text-xs mt-0.5">
+                  Access to TRINETRA AI Coach, Workout logging, Nutrition, and Analytics requires an active membership. Subscribe to restore full access. Your profile and workout history remain safely preserved.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => navigate('/pricing')}
+              className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs rounded-xl shrink-0 transition-colors cursor-pointer shadow-md shadow-orange-500/20"
+            >
+              Select Plan
+            </button>
+          </div>
+        )}
+
         {/* Current Membership Overview Card */}
         <div className="bg-[#11141D] border border-white/[0.07] rounded-2xl p-6 space-y-6 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.06] pb-6">

@@ -44,7 +44,7 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 // Infrastructure Routes
-app.use('/', healthRouter);
+app.use('/health', healthRouter);
 app.use('/api/v1/health', healthRouter);
 
 // OAuth Direct Fallback Endpoints
@@ -117,7 +117,13 @@ if (process.env.NODE_ENV === 'production' || distExists || indexExists) {
   logger.info(`Serving frontend from: ${clientDistPath}`);
   app.use(express.static(clientDistPath));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
+    const normalizedPath = req.path.replace(/\/$/, '') || '/';
+    // Bypass SPA fallback strictly for backend API paths and server-side OAuth endpoints
+    if (
+      normalizedPath.startsWith('/api') ||
+      normalizedPath === '/auth/google' ||
+      normalizedPath === '/auth/google/callback'
+    ) {
       return next();
     }
     res.sendFile(path.join(clientDistPath, 'index.html'));
