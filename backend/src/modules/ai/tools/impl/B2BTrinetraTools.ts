@@ -7,7 +7,7 @@ import { OwnerAnalyticsService } from '../../../analytics/ownerAnalytics.service
 import { AttendanceRepository } from '../../../attendance/attendance.repository';
 import { TrainerRepository } from '../../../trainer/trainer.repository';
 import { NotificationService } from '../../../notification/notification.service';
-import { OrgBillingService } from '../../../billing/organization/orgBilling.service';
+import type { OrgBillingService } from '../../../billing/organization/orgBilling.service';
 
 // ─────────────────────────────────────────────────────────────
 // 1. get_organization_overview
@@ -342,7 +342,7 @@ export class GetRetentionSummaryTool extends BaseTool<any, any> {
 export class GetAttentionItemsTool extends BaseTool<any, any> {
   public readonly name = 'get_attention_items';
   public readonly description =
-    'Retrieves prioritized operational attention items requiring owner or staff action, such as past-due billing, unassigned members, or missing club locations.';
+    'Retrieves prioritized operational attention items requiring owner or staff action, such as unassigned members or missing club locations.';
   public readonly inputSchema = emptyObjectSchema;
   public readonly requiredRole = ['Organization Owner', 'Gym Manager', 'Platform Super Admin'];
 

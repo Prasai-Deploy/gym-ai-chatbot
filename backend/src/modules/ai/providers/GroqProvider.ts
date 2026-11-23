@@ -112,16 +112,16 @@ export class GroqProvider implements IAIProvider {
           'groq'
         );
       }
-      logger.error({ errName: err.name, errMessage: err.message, model }, '[GroqProvider] Network error calling Groq API');
+      logger.error({ errName: err.name, model }, '[GroqProvider] Network error calling Groq API');
       throw new AIProviderNetworkError(
-        `Failed to reach Groq API: ${err.message || 'Network error'} (model: ${model})`,
+        `Failed to reach Groq API (model: ${model})`,
         'groq'
       );
     }
 
     if (!response.ok) {
-      const errorText = await response.text();
-      logger.error({ status: response.status, errorText, model }, '[GroqProvider] API error from Groq');
+      await response.body?.cancel().catch(() => undefined);
+      logger.error({ status: response.status, model }, '[GroqProvider] API error from Groq');
 
       if (response.status === 429) {
         throw new AIProviderRateLimitError(`Groq API rate limit exceeded (model: ${model})`, 'groq');
@@ -140,7 +140,7 @@ export class GroqProvider implements IAIProvider {
       }
 
       throw new AIProviderError(
-        `Groq API request failed with status ${response.status}: ${errorText}`,
+        `Groq API request failed with status ${response.status}`,
         response.status >= 500 ? 502 : response.status,
         'groq',
         'API_ERROR'
@@ -151,13 +151,13 @@ export class GroqProvider implements IAIProvider {
     try {
       data = await response.json();
     } catch (err: any) {
-      logger.error({ err, model }, '[GroqProvider] Failed to parse JSON response from Groq');
+      logger.error({ model }, '[GroqProvider] Failed to parse JSON response from Groq');
       throw new AIProviderError('Invalid JSON response received from Groq API', 502, 'groq', 'PARSE_ERROR');
     }
 
     const choice = data.choices?.[0];
     if (!choice || !choice.message) {
-      logger.error({ data, model }, '[GroqProvider] No choices returned in Groq response');
+      logger.error({ model }, '[GroqProvider] No choices returned in Groq response');
       throw new AIProviderError('No completion choice returned from Groq API', 502, 'groq', 'EMPTY_RESPONSE');
     }
 

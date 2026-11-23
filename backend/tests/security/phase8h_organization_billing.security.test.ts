@@ -1,6 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
-import crypto from 'crypto';
 import { app } from '../../src/app/app';
 
 // Mock database store for Phase 8H Organization Billing Suite
@@ -172,7 +171,7 @@ vi.mock('../../src/database/supabase', () => {
               user: {
                 id: 'usr-admin-1',
                 email: 'admin@striva.app',
-                user_metadata: { role: 'Platform Super Admin' },
+                app_metadata: { role: 'Platform Super Admin' },
               },
             },
             error: null,
@@ -396,7 +395,7 @@ vi.mock('../../src/database/supabase', () => {
     },
   };
 
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('Phase 8H: Organization Billing Security & Financial Operations Suite', () => {
@@ -409,6 +408,22 @@ describe('Phase 8H: Organization Billing Security & Financial Operations Suite',
     process.env.RAZORPAY_KEY_ID = 'rzp_test_key123';
     process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret456';
     process.env.RAZORPAY_WEBHOOK_SECRET = 'webhook_secret_789';
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the organization billing alias tenant-scoped in free MVP mode', async () => {
+    vi.stubEnv('STRIVA_PRODUCT_MODE', 'mvp_free');
+    const path = '/api/v1/billing/organization/status';
+    const owner = await request(app).get(path).set('Authorization', 'Bearer token-owner');
+    expect(owner.status).toBe(200);
+    expect(owner.body.data.billingAccount.organization_id).toBe('org-owner-1');
+    expect((await request(app).get(path).set('Authorization', 'Bearer token-member')).status).toBe(403);
+    expect((await request(app).get(path).set('Authorization', 'Bearer token-owner')
+      .set('x-organization-id', 'org-other-2')).status).toBe(403);
   });
 
   // 1. Owner can access organization billing status
@@ -444,7 +459,7 @@ describe('Phase 8H: Organization Billing Security & Financial Operations Suite',
       .send({ plan_code: 'gym_growth', interval: 'monthly' });
 
     expect(res.status).toBe(403);
-    expect(res.body.error.message).toContain('not authorized');
+    expect(res.body.error.code).toBe('FORBIDDEN_ERROR');
   });
 
   // 4. Member cannot access organization billing (403 Forbidden)
@@ -501,7 +516,7 @@ describe('Phase 8H: Organization Billing Security & Financial Operations Suite',
       .set('x-organization-id', 'org-other-2');
 
     expect(res.status).toBe(403);
-    expect(res.body.error.message).toContain('Access Denied');
+    expect(res.body.error.code).toBe('FORBIDDEN_ERROR');
   });
 
   // 10. Organization header spoofing rejected
@@ -515,201 +530,27 @@ describe('Phase 8H: Organization Billing Security & Financial Operations Suite',
     expect(res.status).toBe(403);
   });
 
-  // 11. Client-submitted amount / plan manipulation rejected (server authoritative pricing)
-  it('11. Client-submitted amount manipulation ignored and server-authoritative (Zod strips/rejects)', async () => {
-    // Client tries to submit a custom price of ₹1 instead of server price
+  it.each(['checkout', 'verify'])('contains organization %s while settlement is unavailable', async (action) => {
+    const provider = vi.fn();
+    vi.stubGlobal('fetch', provider);
     const res = await request(app)
-      .post('/api/v1/organizations/current/billing/checkout')
+      .post('/api/v1/organizations/current/billing/' + action)
       .set('Authorization', 'Bearer token-owner')
-      .send({ plan_code: 'gym_growth', amount: 100, interval: 'monthly' });
-
-    // Checkout will succeed using server price (or fail with fetch mock), but client price is ignored
-    expect(res.body.data?.amount_paise).not.toBe(100);
-  });
-
-  // 12. Checkout fails closed when plan pricing is unconfigured
-  it('12. Checkout fails closed when plan pricing is unconfigured (decision pending)', async () => {
-    const res = await request(app)
-      .post('/api/v1/organizations/current/billing/checkout')
-      .set('Authorization', 'Bearer token-owner')
-      .send({ plan_code: 'gym_starter', interval: 'monthly' });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error.message).toContain('Pricing decision pending');
-  });
-
-  // 13. Checkout fails closed when Razorpay credentials missing
-  it('13. Checkout fails closed when Razorpay credentials missing (503 Service Unavailable)', async () => {
-    delete process.env.RAZORPAY_KEY_ID;
-    delete process.env.RAZORPAY_KEY_SECRET;
-
-    const res = await request(app)
-      .post('/api/v1/organizations/current/billing/checkout')
-      .set('Authorization', 'Bearer token-owner')
-      .send({ plan_code: 'gym_growth', interval: 'monthly' });
-
+      .send({});
     expect(res.status).toBe(503);
-    expect(res.body.error.message).toContain('credentials unconfigured');
+    expect(res.body.error).toMatchObject({ code: 'ORGANIZATION_PAYMENT_UNAVAILABLE', retryable: true });
+    expect(provider).not.toHaveBeenCalled();
   });
 
-  // 14. Invalid checkout HMAC signature rejected
-  it('14. Invalid checkout HMAC signature rejected (400 Bad Request)', async () => {
-    const res = await request(app)
-      .post('/api/v1/organizations/current/billing/verify')
-      .set('Authorization', 'Bearer token-owner')
-      .send({
-        razorpay_payment_id: 'pay_test_123',
-        razorpay_order_id: 'order_test_456',
-        razorpay_signature: 'invalid_forged_signature',
-        plan_code: 'gym_growth',
-      });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error.message).toContain('Invalid payment signature');
-  });
-
-  // 15. Valid checkout HMAC signature activates subscription and creates invoice receipt
-  it('15. Valid checkout HMAC signature activates subscription and creates invoice receipt', async () => {
-    const paymentId = 'pay_real_999';
-    const orderId = 'order_real_999';
-    const secret = process.env.RAZORPAY_KEY_SECRET!;
-    const payload = `${orderId}|${paymentId}`;
-    const validSignature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-
-    const res = await request(app)
-      .post('/api/v1/organizations/current/billing/verify')
-      .set('Authorization', 'Bearer token-owner')
-      .send({
-        razorpay_payment_id: paymentId,
-        razorpay_order_id: orderId,
-        razorpay_signature: validSignature,
-        plan_code: 'gym_growth',
-      });
-
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data.subscription.status).toBe('active');
-    expect(res.body.data.invoice).toBeDefined();
-    expect(res.body.data.invoice.amount_paise).toBe(499900);
-    expect(res.body.data.invoice.type).toBe('receipt');
-  });
-
-  // 16. Webhook rejects invalid HMAC signature
-  it('16. Webhook rejects invalid HMAC signature (400 Bad Request)', async () => {
-    const payload = { event: 'payment.captured', id: 'evt_test_1' };
-    const res = await request(app)
-      .post('/api/v1/billing/webhook/razorpay/organization')
-      .set('x-razorpay-signature', 'forged_sig')
-      .send(payload);
-
-    expect(res.status).toBe(400);
-    expect(res.body.error.message).toContain('Invalid webhook signature');
-  });
-
-  // 17. Webhook accepts valid HMAC signature and processes payment event
-  it('17. Webhook accepts valid HMAC signature and processes payment event', async () => {
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET!;
-    const payload = {
-      id: 'evt_hook_1',
-      event: 'payment.captured',
-      payload: {
-        payment: {
-          entity: {
-            id: 'pay_hook_1',
-            amount: 499900,
-            notes: {
-              organization_id: 'org-owner-1',
-              plan_code: 'gym_growth',
-            },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const validSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-
-    const res = await request(app)
-      .post('/api/v1/billing/webhook/razorpay/organization')
-      .set('x-razorpay-signature', validSignature)
-      .set('Content-Type', 'application/json')
-      .send(rawBody);
-
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.status).toBe('processed');
-  });
-
-  // 18. Webhook idempotency: duplicate event ID is ignored without duplicate processing
-  it('18. Webhook idempotency: duplicate event ID is ignored', async () => {
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET!;
-    const payload = {
-      id: 'evt_hook_duplicate',
-      event: 'payment.captured',
-      payload: {
-        payment: {
-          entity: {
-            id: 'pay_hook_dup',
-            amount: 499900,
-            notes: { organization_id: 'org-owner-1', plan_code: 'gym_growth' },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const validSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-
-    // First delivery
-    await request(app)
-      .post('/api/v1/billing/webhook/razorpay/organization')
-      .set('x-razorpay-signature', validSignature)
-      .set('Content-Type', 'application/json')
-      .send(rawBody);
-
-    // Duplicate delivery
-    const res = await request(app)
-      .post('/api/v1/billing/webhook/razorpay/organization')
-      .set('x-razorpay-signature', validSignature)
-      .set('Content-Type', 'application/json')
-      .send(rawBody);
-
-    expect(res.status).toBe(200);
-    expect(res.body.idempotent).toBe(true);
-    expect(res.body.status).toBe('already_processed');
-  });
-
-  // 19. Payment failure webhook marks subscription past_due
-  it('19. Payment failure webhook marks active subscription past_due', async () => {
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET!;
-    const payload = {
-      id: 'evt_hook_fail_1',
-      event: 'payment.failed',
-      payload: {
-        payment: {
-          entity: {
-            id: 'pay_failed_1',
-            notes: { organization_id: 'org-owner-1' },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const validSignature = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-
-    // First activate org subscription
-    const { supabase } = await import('../../src/database/supabase');
-    await supabase.from('organization_subscriptions').update({ status: 'active' }).eq('organization_id', 'org-owner-1');
-
-    const res = await request(app)
-      .post('/api/v1/billing/webhook/razorpay/organization')
-      .set('x-razorpay-signature', validSignature)
-      .set('Content-Type', 'application/json')
-      .send(rawBody);
-
-    expect(res.status).toBe(200);
-
-    // Verify status transitioned to past_due
-    const subRes = await supabase.from('organization_subscriptions').select('*').eq('organization_id', 'org-owner-1').single();
-    expect(subRes.data.status).toBe('past_due');
+  it.each([
+    '/api/v1/billing/webhook/razorpay/organization',
+    '/api/v1/billing/webhook/organization',
+    '/api/v1/billing/organization/webhook',
+    '/api/v1/organizations/current/billing/webhook',
+  ])('leaves the organization webhook undelivered at %s', async (url) => {
+    const res = await request(app).post(url).send({});
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ success: false, error: { code: 'ORGANIZATION_PAYMENT_UNAVAILABLE', retryable: true } });
   });
 
   // 20. Subscription cancellation marks cancel_at_period_end

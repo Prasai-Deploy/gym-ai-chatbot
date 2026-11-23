@@ -1,13 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
-import crypto from 'crypto';
 import { app } from '../../src/app/app';
 import { EntitlementService } from '../../src/modules/billing/services/EntitlementService';
 import { BillingService } from '../../src/modules/billing/services/BillingService';
-import { RazorpayProvider, STRIVA_PRICING } from '../../src/modules/billing/providers/RazorpayProvider';
+import { RazorpayProvider } from '../../src/modules/billing/providers/RazorpayProvider';
 import { SubscriptionRepository } from '../../src/modules/billing/repositories/SubscriptionRepository';
 import { Subscription } from '../../src/modules/billing/domain/BillingSchemas';
-import { ok, fail } from '../../src/shared/core/Result';
+import { ok } from '../../src/shared/core/Result';
 import { requireActiveEntitlement } from '../../src/middleware/entitlement.middleware';
 
 // -------------------------------------------------------------------------
@@ -20,6 +19,7 @@ vi.mock('../../src/database/supabase', () => {
   const mockTrialEndsAt = new Date(Date.now() + 10 * 86400000).toISOString();
 
   const mockDb = {
+    rpc: vi.fn(async () => ({ data: null, error: null })),
     auth: {
       getUser: vi.fn(async (token: string) => {
         if (token === 'token-new-user' || token === 'token-trial-user') {
@@ -99,6 +99,11 @@ vi.mock('../../src/database/supabase', () => {
                 user_id: 'usr-grace-1',
                 tier: 'pro',
                 interval: 'monthly',
+                provider: 'razorpay',
+                razorpay_state: 'pending',
+                razorpay_subscription_id: 'sub_VerifiedFixture',
+                razorpay_payment_id: 'pay_VerifiedFixture',
+                verified_paid_at: new Date(Date.now() - 1000).toISOString(),
                 status: 'past_due',
                 current_period_start: new Date(Date.now() - 31 * 86400000).toISOString(),
                 current_period_end: new Date(Date.now() - 1 * 86400000).toISOString(),
@@ -132,6 +137,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -197,8 +203,13 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
             user_id: 'usr-paid-1',
             tier: 'pro',
             interval: 'yearly',
+            provider: 'razorpay',
+            razorpay_state: 'active',
+            razorpay_subscription_id: 'sub_VerifiedFixture',
+            razorpay_payment_id: 'pay_VerifiedFixture',
+            verified_paid_at: new Date(Date.now() - 1000).toISOString(),
             status: 'active',
-            current_period_start: new Date().toISOString(),
+            current_period_start: new Date(Date.now() - 1000).toISOString(),
             current_period_end: new Date(Date.now() + 180 * 86400000).toISOString(),
             cancel_at_period_end: false,
             created_at: new Date().toISOString(),
@@ -211,6 +222,11 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
             user_id: 'usr-grace-1',
             tier: 'pro',
             interval: 'monthly',
+            provider: 'razorpay',
+            razorpay_state: 'pending',
+            razorpay_subscription_id: 'sub_VerifiedFixture',
+            razorpay_payment_id: 'pay_VerifiedFixture',
+            verified_paid_at: new Date(Date.now() - 1000).toISOString(),
             status: 'past_due',
             current_period_start: new Date(Date.now() - 31 * 86400000).toISOString(),
             current_period_end: new Date(Date.now() - 1 * 86400000).toISOString(), // 24h ago
@@ -221,22 +237,7 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
         }
         return ok<any>(null);
       }),
-      upsertSubscription: vi.fn(async (userId: string, data: any) => {
-        return ok<Subscription>({
-          id: 'sub-canonical',
-          user_id: userId,
-          tier: data.tier || 'pro',
-          interval: data.interval || 'monthly',
-          status: data.status || 'active',
-          current_period_start: data.current_period_start || new Date().toISOString(),
-          current_period_end: data.current_period_end || new Date(Date.now() + 30 * 86400000).toISOString(),
-          cancel_at_period_end: Boolean(data.cancel_at_period_end),
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        });
-      }),
-      createInvoice: vi.fn(async () => ok({ id: 'inv-1' })),
-      recordPaymentEvent: vi.fn(async () => ok(true)),
+      beginEvent: vi.fn(),
     };
 
     entitlementService = new EntitlementService(mockRepo);
@@ -266,7 +267,7 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
     const res2 = await entitlementService.getEntitlement({ id: 'usr-trial-1', role: 'Member' });
     expect(res1.trialEndsAt).toBe(res2.trialEndsAt);
     expect(res1.daysRemaining).toBe(res2.daysRemaining);
-    expect(mockRepo.upsertSubscription).not.toHaveBeenCalled();
+    expect(mockRepo.beginEvent).not.toHaveBeenCalled();
   });
 
   it('TEST 4: Expired trial is blocked with state EXPIRED and hasAccess false', async () => {
@@ -334,78 +335,8 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
   });
 
   // ==========================================
-  // TESTS 11 - 20: CHECKOUT & SYNCHRONIZATION
+  // Checkout and webhook transport coverage lives in the Phase 15B suite.
   // ==========================================
-
-  it('TEST 11: Monthly checkout resolves to ₹799 (79900 paise)', async () => {
-    vi.spyOn(global, 'fetch').mockImplementationOnce(async (_url, options: any) => {
-      const parsed = JSON.parse(options.body);
-      expect(parsed.notes.interval).toBe('monthly');
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'sub_test_m', order_id: 'ord_test_m', currency: 'INR' }),
-      } as any;
-    });
-
-    const res = await billingService.createRazorpayCheckout('usr-trial-1', 'pro', 'monthly');
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.amount).toBe(79900);
-    expect(res.value.currency).toBe('INR');
-  });
-
-  it('TEST 12: Annual checkout resolves to ₹6,999 (699900 paise, ~27% saving)', async () => {
-    vi.spyOn(global, 'fetch').mockImplementationOnce(async (_url, options: any) => {
-      const parsed = JSON.parse(options.body);
-      expect(parsed.notes.interval).toBe('yearly');
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'sub_test_a', order_id: 'ord_test_a', currency: 'INR' }),
-      } as any;
-    });
-
-    const res = await billingService.createRazorpayCheckout('usr-trial-1', 'pro', 'yearly');
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.amount).toBe(699900);
-  });
-
-  it('TEST 13: Client cannot override amount (arbitrary amount is discarded)', async () => {
-    vi.spyOn(global, 'fetch').mockImplementationOnce(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ id: 'sub_tamper', order_id: 'ord_tamper', currency: 'INR' }),
-    } as any));
-
-    const httpRes = await request(app)
-      .post('/api/v1/billing/razorpay/checkout')
-      .set('Authorization', 'Bearer token-trial-user')
-      .send({ interval: 'monthly', amount: 1 });
-
-    expect(httpRes.status).toBe(200);
-    expect(httpRes.body.data.amount).toBe(79900);
-  });
-
-  it('TEST 14: Client cannot override plan ID', async () => {
-    let capturedPlanId = '';
-    vi.spyOn(global, 'fetch').mockImplementationOnce(async (_url, options: any) => {
-      const body = JSON.parse(options.body);
-      capturedPlanId = body.plan_id;
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'sub_plan', order_id: 'ord_plan', currency: 'INR' }),
-      } as any;
-    });
-
-    const httpRes = await request(app)
-      .post('/api/v1/billing/razorpay/checkout')
-      .set('Authorization', 'Bearer token-trial-user')
-      .send({ interval: 'yearly', plan_id: 'plan_forged_free' });
-
-    expect(httpRes.status).toBe(200);
-    expect(capturedPlanId).toBe('plan_striva_annual');
-  });
 
   it('TEST 15: Checkout success cannot locally activate membership without HMAC signature', async () => {
     const httpRes = await request(app)
@@ -419,51 +350,7 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
       });
 
     expect(httpRes.status).toBe(400);
-    expect(mockRepo.upsertSubscription).not.toHaveBeenCalled();
-  });
-
-  it('TEST 16: Verified payment transitions subscription to ACTIVE', async () => {
-    const paymentId = 'pay_canonical_valid';
-    const subId = 'sub_canonical_valid';
-    const validSig = crypto
-      .createHmac('sha256', testKeySecret)
-      .update(`${paymentId}|${subId}`)
-      .digest('hex');
-
-    const res = await billingService.verifyRazorpayPayment('usr-trial-1', {
-      razorpay_payment_id: paymentId,
-      razorpay_subscription_id: subId,
-      razorpay_signature: validSig,
-      tier: 'pro',
-      interval: 'monthly',
-    });
-
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.status).toBe('active');
-    expect(mockRepo.upsertSubscription).toHaveBeenCalled();
-  });
-
-  it('TEST 17: Duplicate webhook does not duplicate state (idempotency)', async () => {
-    mockRepo.recordPaymentEvent.mockResolvedValueOnce(ok(false)); // Duplicate hit
-
-    const webhookPayload = {
-      event: 'subscription.charged',
-      event_id: 'evt_dup_123',
-      payload: {
-        subscription: { entity: { id: 'sub_123', notes: { user_id: 'usr-trial-1' } } },
-      },
-    };
-    const rawBody = JSON.stringify(webhookPayload);
-    const validSig = crypto
-      .createHmac('sha256', testWebhookSecret)
-      .update(rawBody)
-      .digest('hex');
-
-    const res = await billingService.handleRazorpayWebhook(rawBody, validSig, webhookPayload);
-
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.processed).toBe(false);
-    expect(res.value.reason).toBe('IDEMPOTENT_DUPLICATE');
+    expect(mockRepo.beginEvent).not.toHaveBeenCalled();
   });
 
   it('TEST 18: Payment failure enters GRACE_PERIOD (72-hour access window)', async () => {
@@ -479,6 +366,11 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
       user_id: 'usr-past-due-old',
       tier: 'pro',
       interval: 'monthly',
+      provider: 'razorpay',
+      razorpay_state: 'pending',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'past_due',
       current_period_start: new Date(Date.now() - 35 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() - 5 * 86400000).toISOString(), // 5 days ago (> 72h)
@@ -498,8 +390,13 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
       user_id: 'usr-cancel-1',
       tier: 'pro',
       interval: 'yearly',
+      provider: 'razorpay',
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'active',
-      current_period_start: new Date().toISOString(),
+      current_period_start: new Date(Date.now() - 1000).toISOString(),
       current_period_end: new Date(Date.now() + 60 * 86400000).toISOString(), // 60 days in future
       cancel_at_period_end: true,
       created_at: new Date().toISOString(),
@@ -522,6 +419,11 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
       user_id: 'usr-expired-paid',
       tier: 'pro',
       interval: 'monthly',
+      provider: 'razorpay',
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'active',
       current_period_start: new Date(Date.now() - 35 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() - 2 * 86400000).toISOString(), // Ended 2 days ago
@@ -533,43 +435,6 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
     const res = entitlementService.evaluateSubscription(expiredPaidSub, { id: 'usr-expired-paid', role: 'Member' });
     expect(res.state).toBe('EXPIRED');
     expect(res.hasAccess).toBe(false);
-  });
-
-  it('TEST 22: Re-subscription restores ACTIVE state without resetting trial', async () => {
-    mockRepo.upsertSubscription.mockResolvedValueOnce(
-      ok<Subscription>({
-        id: 'sub-resub-1',
-        user_id: 'usr-expired-1',
-        tier: 'pro',
-        interval: 'monthly',
-        status: 'active',
-        trial_started_at: new Date(Date.now() - 20 * 86400000).toISOString(),
-        trial_ends_at: new Date(Date.now() - 6 * 86400000).toISOString(), // Preserved, not overwritten
-        current_period_start: new Date().toISOString(),
-        current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
-        cancel_at_period_end: false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-    );
-
-    const paymentId = 'pay_resub_123';
-    const subId = 'sub_resub_123';
-    const validSig = crypto
-      .createHmac('sha256', testKeySecret)
-      .update(`${paymentId}|${subId}`)
-      .digest('hex');
-
-    const res = await billingService.verifyRazorpayPayment('usr-expired-1', {
-      razorpay_payment_id: paymentId,
-      razorpay_subscription_id: subId,
-      razorpay_signature: validSig,
-      tier: 'pro',
-      interval: 'monthly',
-    });
-
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.status).toBe('active');
   });
 
   it('TEST 23: Demo user remains sandbox (state DEMO, cannot initiate real checkout)', async () => {
@@ -589,7 +454,7 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
       { email: 'demo@sweatfix.com', role: 'Demo User' }
     );
     expect(checkoutRes.isFailure()).toBe(true);
-    expect(checkoutRes.error.message).toContain('Demo users operate in sandbox mode');
+    expect(checkoutRes.error).toMatchObject({ code: 'BILLING_RETIRED', statusCode: 410 });
   });
 
   it('TEST 24: B2B billing remains strictly inaccessible to members (HTTP 403)', async () => {
@@ -647,9 +512,7 @@ describe('STRIVA V2 Phase 7.5G — Master Monetization Lifecycle Verification & 
   it('TEST 30: Network failure cannot grant premium access (fails closed)', async () => {
     mockRepo.findSubscriptionByUserId.mockRejectedValueOnce(new Error('Connection failed'));
 
-    const res = await entitlementService.getEntitlement({ id: 'usr-db-fail', role: 'Member' });
-    expect(res.hasAccess).toBe(false);
-    expect(res.state).toBe('EXPIRED');
-    expect(res.reason).toBe('INTERNAL_LOOKUP_EXCEPTION');
+    await expect(entitlementService.getEntitlement({ id: 'usr-db-fail', role: 'Member' }))
+      .rejects.toThrow('Unable to determine subscription entitlement');
   });
 });

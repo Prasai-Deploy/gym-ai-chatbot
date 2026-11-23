@@ -51,6 +51,7 @@ describe('Phase 6C TRINETRA Production Tool Executors & Safety Suite', () => {
     mockIdentityService = {
       getProfile: vi.fn().mockResolvedValue(ok({ id: userA, full_name: 'Member One', email: 'one@test.com' })),
       getFitnessProfile: vi.fn().mockResolvedValue(ok({ level: 'intermediate', height_cm: 180, target_weight_kg: 75 })),
+      getPreferences: vi.fn().mockResolvedValue(ok({ unit_system: 'metric' })),
     };
 
     mockWorkoutService = {

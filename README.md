@@ -1,50 +1,28 @@
----
-# 🏋️ Sweat Fix Gym - AI Fitness Ecosystem
+# STRIVA V2
 
-A production-ready AI coaching platform developed for **Sweat Fix Gym**. This system integrates frontier-level AI reasoning with personalized progress tracking to automate the personal training experience.
+STRIVA V2 is a free fitness app with TRINETRA coaching. Signed-in members can use the dashboard, workout plans and set tracking, meals and hydration, progress, and profile settings. Gym operations remain a separate area with role-based access.
 
----
+## Submission scope
 
-## 🚀 Live Demo & Deployment
-* **Access:** https://stirva.space/
-* **Infrastructure:** Hosted & Managed by **Prasai Cloud**
+The active application has no pricing or checkout screens. Consumer and organization billing endpoints, webhooks, and billing reports are retired. Existing checkout bookmarks redirect to a supported page. Core fitness endpoints require authentication and do not check subscription state. TRINETRA still applies its server-side consumer quota.
 
----
+STRIVA has disabled Razorpay mandate setup. Historical payments and provider references are retained, and future organization billing remains separate from consumer access. Existing provider-side mandate status is managed separately. This version is intended for review in an isolated environment.
 
-## ✨ Key Features
+## Local review
 
-- **🤖 Frontier AI Coaching:** Powered by **Arcee Trinity Large (400B MoE)** via OpenRouter for high-density fitness reasoning and agentic planning.
-- **📊 Dynamic Progress Tracking:** Interactive bar graphs that visualize workout consistency and diet adherence.
-- **🔐 Secure User Lifecycle:** Full **Google OAuth** integration for secure, one-tap login.
-- **🗄️ Persistence Layer:** Integrated **PostgreSQL** database for long-term storage of user profiles, workout history, and custom diet plans.
-- **🛠️ Admin Control Panel:** Dedicated interface for trainers to upload custom charts and manage member data.
+After installing the root workspace dependencies, run these checks from the repository root. The focused tests use fixtures and do not need provider credentials or a running application.
 
----
+```sh
+npm run typecheck
+node node_modules/vitest/vitest.mjs run --config src/tests/vitest.config.ts --configLoader native --no-cache
+node node_modules/vitest/vitest.mjs run --config backend/tests/phase17.vitest.config.ts --configLoader native --no-cache
+```
 
-## 🛠️ Technical Stack
+For an isolated interactive review, use test-only Supabase and Groq settings from the checked-in environment examples. The root scripts provide separate frontend and backend builds. The current API surface and database prerequisites are in [the API specification](docs/STRIVA_V2_API_SPEC.md).
 
-| Layer | Technology |
-| :--- | :--- |
-| **Model** | Arcee-AI Trinity Large Preview (via OpenRouter) |
-| **UI Framework** | Express |
-| **Database** | PostgreSQL |
-| **Auth** | Google OAuth 2.0 |
-| **Architecture** | Agentic AI Workflow / Full-Stack Web App |
+Phase 16B supplies the workout RPCs, fitness fields, and durable AI quota. The prepared Phase 16E signup migration removes subscription creation from new signups after it is applied to a compatible database. The Phase 17 write-policy migration also requires native validation. The historical migration directory must not be replayed as a fresh-install baseline.
 
----
-
-## ⚙️ Development & Migration
-Originally prototyped with Grok, the system was migrated to the **Arcee Trinity 400B** model to leverage its superior 128k context window and complex tool-calling capabilities, ensuring more accurate data synchronization with the PostgreSQL backend.
-
----
-
-## 💼 Business Context
-Developed as a flagship product for **Prasai Cloud** to demonstrate the integration of Generative AI into traditional service industries.
-
-📧hello@prasai.cloud
-
----
----
+Public launch remains gated on native signup and role-based database checks, including suspended organization members. Review the local fixture results separately from actual Auth, PostgREST, and provider behavior.
 
 ## 👥 The Team
 This project is the result of a collaborative, equal-effort initiative by the founding team at **Prasai Cloud**:

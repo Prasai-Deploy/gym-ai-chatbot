@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
+import { productModeSchema } from './productMode';
 
 import path from 'path';
 
@@ -62,6 +63,7 @@ export function validateDatabaseUrl(url?: string): string {
 }
 
 export const envSchema = z.object({
+  STRIVA_PRODUCT_MODE: productModeSchema,
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.string().transform((val) => parseInt(val, 10)).default('8080'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),

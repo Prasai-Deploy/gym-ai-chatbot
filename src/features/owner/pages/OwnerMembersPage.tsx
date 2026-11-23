@@ -83,7 +83,7 @@ export const OwnerMembersPage: React.FC = () => {
               Member Directory
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
-              Authoritative organization member roster, trial states, and facility attendance logs.
+              Organization member roster and facility attendance logs.
             </p>
           </div>
         </div>

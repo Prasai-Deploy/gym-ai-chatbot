@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { supabase } from '../lib/supabase';
+import { consumerErrorMessage } from '../utils/consumerErrors';
 
 export const httpClient = axios.create({
   baseURL: '/api/v1',
@@ -31,9 +32,10 @@ httpClient.interceptors.response.use(
     
     // Format error message to be more friendly
     const message = error.response?.data?.message || error.response?.data?.error?.message || error.message || 'An unexpected error occurred';
-    const customError = new Error(message) as any;
+    const code = error.response?.data?.error?.code || error.response?.data?.code;
+    const customError = new Error(consumerErrorMessage({ message, status: error.response?.status, code }, message)) as any;
     customError.status = error.response?.status;
-    customError.code = error.response?.data?.error?.code || error.response?.data?.code;
+    customError.code = code;
     customError.data = error.response?.data;
     customError.response = error.response;
     return Promise.reject(customError);

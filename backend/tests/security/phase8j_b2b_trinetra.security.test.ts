@@ -196,6 +196,10 @@ vi.mock('../../src/database/supabase', () => {
       ],
       subscriptions: [
         { user_id: 'usr-member-1', tier: 'pro', status: 'active' },
+        {
+          user_id: 'usr-owner-1', tier: 'pro', status: 'trialing',
+          trial_ends_at: new Date(Date.now() + 86_400_000).toISOString(),
+        },
       ],
     };
   };
@@ -221,7 +225,7 @@ vi.mock('../../src/database/supabase', () => {
         }
         if (token === 'token-superadmin') {
           return {
-            data: { user: { id: 'usr-super-1', email: 'super@striva.app', user_metadata: { role: 'Platform Super Admin' } } },
+            data: { user: { id: 'usr-super-1', email: 'super@striva.app', app_metadata: { role: 'Platform Super Admin' } } },
             error: null,
           };
         }
@@ -359,7 +363,7 @@ vi.mock('../../src/database/supabase', () => {
     }),
   };
 
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('STRIVA V2 — Phase 8J: B2B TRINETRA Gym Business Intelligence Suite', () => {

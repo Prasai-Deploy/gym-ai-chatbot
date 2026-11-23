@@ -16,6 +16,25 @@ import { logger } from '@logger/index';
 export class IdentityService {
   constructor(private readonly repository: IIdentityRepository) {}
 
+  public ensureProfile(userId: string) { return this.repository.ensureProfile(userId); }
+
+  public async getAccount(userId: string): Promise<Result<any, AppError>> {
+    const read = () => Promise.all([this.getProfile(userId), this.getFitnessProfile(userId), this.getPreferences(userId)]);
+    let results = await read();
+    const unavailable = results.find((result: Result<any, AppError>) => result.isFailure() && result.error.statusCode !== 404);
+    if (unavailable?.isFailure()) return fail(unavailable.error);
+    if (results.some((result: Result<any, AppError>) => result.isFailure())) {
+      const provisioned = await this.ensureProfile(userId);
+      if (provisioned.isFailure()) return fail(provisioned.error);
+      results = await read();
+    }
+    const [profile, fitness, preferences] = results;
+    if (profile.isFailure()) return fail(profile.error);
+    if (fitness.isFailure()) return fail(fitness.error);
+    if (preferences.isFailure()) return fail(preferences.error);
+    return ok({ profile: profile.value, fitness: fitness.value, preferences: preferences.value });
+  }
+
   public async getProfile(userId: string): Promise<Result<Profile, AppError>> {
     const result = await this.repository.findByAuthId(userId);
     if (result.isFailure()) return result as Result<any, AppError>;

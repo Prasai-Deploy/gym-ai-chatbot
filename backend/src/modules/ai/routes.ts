@@ -4,7 +4,6 @@ import { GroqProvider } from './providers/GroqProvider';
 import { ConversationManager } from './core/ConversationManager';
 import { ContextBuilder } from './core/ContextBuilder';
 import { AgentRunner } from './agents/AgentRunner';
-import { memoryEngine } from './agents/MemoryEngine';
 import { aiUsageRepository } from './repositories/AIUsageRepository';
 import { toolRegistry } from './tools/ToolRegistry';
 import {
@@ -32,7 +31,6 @@ import { ProgressAnalyticsService } from '../progress/services/ProgressAnalytics
 import { ProgressRepository } from '../progress/repositories/ProgressRepository';
 import { supabase, supabaseAdmin } from '@database/supabase';
 import { requireAuth } from '@middleware/auth';
-import { requireActiveEntitlement } from '@middleware/entitlement.middleware';
 import { env } from '@config/env';
 
 const router = Router();
@@ -73,24 +71,24 @@ const provider = new GroqProvider(
   env.GROQ_PRIMARY_MODEL,
   env.GROQ_FALLBACK_MODEL
 );
-const agentRunner = new AgentRunner(provider, memoryEngine, aiUsageRepository, contextBuilder);
+const agentRunner = new AgentRunner(provider, undefined, aiUsageRepository, contextBuilder);
 const convManager = new ConversationManager(supabaseAdmin);
 
 const controller = new AIController(agentRunner, convManager);
 
 // -- CHAT & STREAMING ROUTE --
-router.post('/chat', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), controller.chat);
-router.post('/agent', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), controller.chat);
+router.post('/chat', requireAuth, controller.chat);
+router.post('/agent', requireAuth, controller.chat);
 
 // -- CONVERSATION MANAGEMENT ROUTES --
-router.get('/conversations', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), controller.listConversations);
-router.get('/conversations/:id/messages', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), controller.getHistory);
-router.patch('/conversations/:id', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), controller.renameConversation);
-router.delete('/conversations/:id', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), controller.deleteConversation);
+router.get('/conversations', requireAuth, controller.listConversations);
+router.get('/conversations/:id/messages', requireAuth, controller.getHistory);
+router.patch('/conversations/:id', requireAuth, controller.renameConversation);
+router.delete('/conversations/:id', requireAuth, controller.deleteConversation);
 
 // -- ANALYTICS ROUTES --
 router.get('/user/analytics', requireAuth, controller.getUserAnalytics);
-router.get('/agent/analytics', requireAuth, requireActiveEntitlement({ feature: 'trinetra' }), async (req, res, next) => {
+router.get('/agent/analytics', requireAuth, async (req, res, next) => {
   try {
     const orgId = req.organizationContext?.organizationId || '';
     const analytics = await agentRunner.getAnalytics(orgId);

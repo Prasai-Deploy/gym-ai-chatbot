@@ -1,4 +1,6 @@
 import { Response } from 'express';
+import { toPublicError } from '@errors/publicError';
+import { logger } from '@logger/index';
 
 export class StreamManager {
   public initSSE(res: Response): void {
@@ -13,12 +15,12 @@ export class StreamManager {
     this.sendEvent(res, 'token', { token });
   }
 
-  public sendToolCall(res: Response, tool: string, args: any): void {
-    this.sendEvent(res, 'tool_call', { tool, args });
+  public sendToolCall(res: Response, tool: string): void {
+    this.sendEvent(res, 'tool_call', { tool });
   }
 
-  public sendToolResult(res: Response, tool: string, result: any): void {
-    this.sendEvent(res, 'tool_result', { tool, result });
+  public sendToolResult(res: Response, tool: string, success: boolean): void {
+    this.sendEvent(res, 'tool_result', { tool, success });
   }
 
   public sendDone(res: Response, data: { message: string; conversationId: string; usage?: any }): void {
@@ -31,9 +33,13 @@ export class StreamManager {
     }
   }
 
-  public sendError(res: Response, message: string, category: string = 'RUNTIME_ERROR'): void {
+  public sendError(res: Response, error: unknown, category?: string): void {
     if (res.writableEnded || res.closed) return;
-    this.sendEvent(res, 'error', { message, category });
+    const { message, code, status, retryable } = toPublicError(error);
+    if (status >= 500) {
+      logger.error({ status, code, category, correlationId: res.getHeader('x-correlation-id') }, 'AI response failed');
+    }
+    this.sendEvent(res, 'error', { message, category: category ?? code, code, status, retryable });
     try {
       res.end();
     } catch {

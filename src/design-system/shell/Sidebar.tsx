@@ -7,7 +7,6 @@ import {
   Flame,
   PieChart,
   TrendingUp,
-  CreditCard,
   User,
   Users,
   Shield,
@@ -64,12 +63,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     { id: 'members', label: 'Members', path: '/owner/members', icon: <Users className="w-4 h-4" /> },
     { id: 'trainers', label: 'Trainers', path: '/owner/trainers', icon: <User className="w-4 h-4" /> },
     { id: 'attendance', label: 'Attendance', path: '/owner/attendance', icon: <Calendar className="w-4 h-4" /> },
-    { id: 'billing', label: 'Billing', path: '/owner/billing', icon: <CreditCard className="w-4 h-4" /> },
   ];
 
-  const systemRoutes: SidebarNavRoute[] = [
-    { id: 'billing', label: 'Billing', path: '/v3/billing', icon: <CreditCard className="w-4 h-4" /> },
-  ];
 
   const renderNavGroup = (title: string, routes: SidebarNavRoute[]) => (
     <div className="flex flex-col gap-1">
@@ -187,7 +182,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         <nav className="flex flex-col gap-5 overflow-y-auto no-scrollbar">
           {renderNavGroup('Main', mainRoutes)}
           {isStaffOrOwner && renderNavGroup('Business', businessRoutes)}
-          {renderNavGroup('System', systemRoutes)}
         </nav>
       </div>
 

@@ -9,6 +9,20 @@ export class ProgressRepository extends BaseRepository<ProgressStatistics> {
     super(supabase, 'progress_statistics');
   }
 
+  public async getCompletedWorkouts(userId: string): Promise<Result<any[], AppError>> {
+    try {
+      const rows: any[] = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await this.supabase.from('v2_workout_sessions').select('*,exercise_sets(*)')
+          .eq('user_id', userId).eq('state', 'completed').order('completed_at').order('id').range(offset, offset + 499);
+        if (error) throw error;
+        rows.push(...(data ?? []));
+        if (!data || data.length < 500) break;
+      }
+      return ok(rows);
+    } catch { return fail(new AppError('Unable to load workout source records', 503)); }
+  }
+
   public async getStatsByUserId(userId: string): Promise<Result<ProgressStatistics | null, AppError>> {
     try {
       const { data, error } = await this.supabase

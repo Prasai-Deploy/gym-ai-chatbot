@@ -39,7 +39,10 @@ export const rateLimitMiddleware = (req: Request, res: Response, next: NextFunct
 
 // ─── Correlation ID Injector ──────────────────────────────────────────────────
 export const correlationIdMiddleware = (req: Request, res: Response, next: NextFunction): void => {
-  const correlationId = (req.headers['x-correlation-id'] as string) || randomUUID();
+  const supplied = req.headers['x-correlation-id'];
+  const correlationId = typeof supplied === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(supplied)
+    ? supplied
+    : randomUUID();
   req.headers['x-correlation-id'] = correlationId;
   res.setHeader('x-correlation-id', correlationId);
   next();

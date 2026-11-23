@@ -51,11 +51,6 @@ const SUGGESTED_QUESTIONS = [
     text: 'How many trainers have active client assignments?',
   },
   {
-    icon: <CreditCard className="w-4 h-4 text-orange-400" />,
-    category: 'Billing',
-    text: 'What does our organization billing status indicate?',
-  },
-  {
     icon: <Sparkles className="w-4 h-4 text-amber-400" />,
     category: 'Strategy',
     text: 'Which available operational metrics should I investigate next?',
@@ -69,7 +64,6 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   get_trainer_assignments: 'Audited trainer workloads & unassigned members',
   get_retention_summary: 'Calculated attendance-based retention rate',
   get_attention_items: 'Screened active operational alerts & items',
-  get_organization_billing_status: 'Retrieved B2B software billing status',
 };
 
 export const OwnerAdvisorPage: React.FC = () => {
@@ -301,7 +295,7 @@ export const OwnerAdvisorPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slate-400 max-w-md mb-8">
                   Ask questions about attendance trends, membership growth, unassigned trainers,
-                  operational risks, and B2B subscription metrics.
+                  and operational risks.
                 </p>
 
                 {/* Suggested Starters Grid */}
@@ -426,7 +420,7 @@ export const OwnerAdvisorPage: React.FC = () => {
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask TRINETRA about members, attendance, retention, trainers, or billing..."
+                placeholder="Ask TRINETRA about members, attendance, retention, or trainers..."
                 rows={1}
                 disabled={isLoading}
                 className="flex-1 bg-transparent border-0 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none resize-none px-2 py-1 max-h-32 min-h-[38px] leading-relaxed"

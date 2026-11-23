@@ -82,7 +82,7 @@ export const ProgressHero: React.FC<ProgressHeroProps> = React.memo(({
         <div className="flex flex-col items-center gap-0.5">
           <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-cyan-400" />
-            Time
+            Elapsed time
           </span>
           <span className="text-lg sm:text-xl font-bold text-white font-display tabular-nums">
             {hasHistory ? `${trainingTimeHours}h` : '--'}

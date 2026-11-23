@@ -318,25 +318,25 @@ vi.mock('../../src/database/supabase', () => {
         then: vi.fn().mockImplementation((resolve) => {
           if (table === 'organization_members') {
             if (filterEqVal === 'usr-owner-1') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Organization Owner', user_id: 'usr-owner-1' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Organization Owner', user_id: 'usr-owner-1', status: 'active' }], error: null });
             }
             if (filterEqVal === 'usr-mgr-1') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Gym Manager', user_id: 'usr-mgr-1' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Gym Manager', user_id: 'usr-mgr-1', status: 'active' }], error: null });
             }
             if (filterEqVal === 'usr-trainer-1') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Trainer', user_id: 'usr-trainer-1' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Trainer', user_id: 'usr-trainer-1', status: 'active' }], error: null });
             }
             if (filterEqVal === 'usr-frontdesk-1') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Front Desk', user_id: 'usr-frontdesk-1' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Front Desk', user_id: 'usr-frontdesk-1', status: 'active' }], error: null });
             }
             if (filterEqVal === 'usr-nutri-1') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Nutritionist', user_id: 'usr-nutri-1' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Nutritionist', user_id: 'usr-nutri-1', status: 'active' }], error: null });
             }
             if (filterEqVal === 'usr-member-1') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Member', user_id: 'usr-member-1' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Member', user_id: 'usr-member-1', status: 'active' }], error: null });
             }
             if (filterEqVal === 'usr-member-eligible') {
-              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Member', user_id: 'usr-member-eligible' }], error: null });
+              return resolve({ data: [{ organization_id: 'org-owner-1', role: 'Member', user_id: 'usr-member-eligible', status: 'active' }], error: null });
             }
             if (filterEqVal === 'org-owner-1') {
               return resolve({
@@ -378,6 +378,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 

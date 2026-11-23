@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
 import { tenantMiddleware } from '@middleware/tenant.middleware';
+import { requireRoles } from '@middleware/rbac.middleware';
 import { ForbiddenError } from '@errors/AppError';
 import { PROVIDER_MAP } from './OAuthProvider';
 import { syncEngine } from './SyncEngine';
@@ -9,7 +10,6 @@ import { integrationAnalytics } from './IntegrationAnalytics';
 import { IntegrationConnection, IntegrationProvider } from './integration.types';
 
 export const integrationRouter = Router();
-integrationRouter.use(tenantMiddleware);
 
 const SUPPORTED_PROVIDERS = Object.keys(PROVIDER_MAP);
 
@@ -110,25 +110,16 @@ integrationRouter.post('/sync/all', requireAuth, async (req, res, next) => {
 });
 
 // ─── POST /integrations/webhook/:provider — Webhook ingestion endpoint
-integrationRouter.post('/webhook/:provider', async (req, res, next) => {
+integrationRouter.post('/webhook/:provider', async (_req, _res, next) => {
   try {
-    const { provider } = req.params;
-    await webhookReceiver.receive({
-      provider: provider as IntegrationProvider,
-      userId: req.body?.userId,
-      eventType: req.body?.type || 'push',
-      timestamp: new Date().toISOString(),
-      data: req.body,
-      signature: req.headers['x-signature'] as string,
-    });
-    res.status(200).json({ received: true });
+    await webhookReceiver.receive();
   } catch (err) {
     next(err);
   }
 });
 
 // ─── GET /integrations/analytics — Integration usage analytics
-integrationRouter.get('/analytics', requireAuth, (req, res) => {
+integrationRouter.get('/analytics', requireAuth, tenantMiddleware, requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), (req, res) => {
   const orgId = req.organizationContext?.organizationId || '';
   const summary = integrationAnalytics.getSummary(orgId);
   res.json({ success: true, data: summary });

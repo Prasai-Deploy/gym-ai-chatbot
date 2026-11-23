@@ -10,6 +10,18 @@ export class AppError extends Error {
   }
 }
 
+/** A response message written explicitly for the caller, without upstream error text. */
+export class PublicAppError extends AppError {
+  constructor(
+    public readonly code: string,
+    message: string,
+    statusCode: number,
+    public readonly retryable = false,
+  ) {
+    super(message, statusCode);
+  }
+}
+
 export class ValidationError extends AppError {
   public readonly details: any;
   constructor(message: string, details?: any) {

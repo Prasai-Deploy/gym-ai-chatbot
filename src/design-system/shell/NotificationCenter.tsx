@@ -22,32 +22,7 @@ export interface NotificationCenterProps {
 export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(({
   isOpen,
   onClose,
-  notifications = [
-    {
-      id: '1',
-      type: 'ai',
-      title: 'TRINETRA Plan Updated',
-      message: 'TRINETRA AI generated your new hypertrophy leg cycle for tomorrow.',
-      time: '10m ago',
-      unread: true,
-    },
-    {
-      id: '2',
-      type: 'workout',
-      title: 'Session Logged',
-      message: 'Chest & Triceps session logged successfully. +450 kcal burned!',
-      time: '2h ago',
-      unread: true,
-    },
-    {
-      id: '3',
-      type: 'achievement',
-      title: '7-Day Streak Active',
-      message: 'You hit your workout and diet goals 7 days in a row.',
-      time: '1d ago',
-      unread: false,
-    },
-  ],
+  notifications = [],
 }) => {
   const getIcon = (type: NotificationItem['type']) => {
     switch (type) {
@@ -75,6 +50,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = React.memo(
         </div>
 
         <div className="flex flex-col gap-2">
+          {notifications.length === 0 && <p className="text-sm text-slate-400">No notifications yet.</p>}
           {notifications.map((item) => (
             <div
               key={item.id}

@@ -12,6 +12,11 @@ export class IdentityRepository extends BaseRepository<Profile> implements IIden
   }
 
   // Find profile by Auth ID is effectively findById since auth.uid() == profile.id
+  public async ensureProfile(userId: string): Promise<Result<void, AppError>> {
+    const { error } = await this.supabase.rpc('ensure_consumer_profile', { p_user_id: userId });
+    return error ? fail(new AppError('Unable to provision your fitness profile. Please retry.', 503)) : ok(undefined);
+  }
+
   public async findByAuthId(authId: string): Promise<Result<Profile | null, AppError>> {
     return this.findById(authId);
   }

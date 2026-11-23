@@ -17,7 +17,8 @@ export class MemoryEngine {
   public async persistCandidate(
     candidate: MemoryCandidate,
     callerUserId: string,
-    callerOrgId: string
+    callerOrgId: string,
+    callerAgentId: string,
   ): Promise<Result<StructuredMemoryRecord, AppError>> {
     try {
       const validationRes = memoryPolicy.validateCandidate(candidate, callerUserId, callerOrgId);
@@ -25,7 +26,9 @@ export class MemoryEngine {
         return fail(validationRes.error);
       }
 
-      const agentId = candidate.agentId || 'trinetra';
+      if (!callerAgentId?.trim() || (candidate.agentId !== undefined && candidate.agentId !== callerAgentId)) {
+        return fail(new ValidationError('Memory candidate agent does not match the caller scope'));
+      }
       const dbMemoryKey = `${candidate.category}:${candidate.key}`;
       const nowIso = new Date().toISOString();
 
@@ -42,7 +45,7 @@ export class MemoryEngine {
       const dbPayload = {
         user_id: candidate.userId,
         organization_id: candidate.organizationId,
-        agent_id: agentId,
+        agent_id: callerAgentId,
         memory_key: dbMemoryKey,
         memory_value: JSON.stringify(valuePayload),
         updated_at: nowIso,
@@ -93,11 +96,11 @@ export class MemoryEngine {
     userId: string,
     key: string,
     organizationId: string,
-    agentId: string = 'trinetra'
+    agentId: string,
   ): Promise<Result<void, AppError>> {
     try {
-      if (!userId || !organizationId) {
-        return fail(new ValidationError('User ID and Organization ID required to deactivate memory'));
+      if (!userId?.trim() || !organizationId?.trim() || !agentId?.trim()) {
+        return fail(new ValidationError('User, organization, and agent scope are required to deactivate memory'));
       }
 
       const { error } = await this.supabase
@@ -127,7 +130,7 @@ export class MemoryEngine {
     value: string,
     ttlDays: number = 30,
     organizationId?: string,
-    agentId: AgentId | string = 'trinetra'
+    agentId?: AgentId | string,
   ): Promise<Result<MemoryRecord, AppError>> {
     try {
       if (!userId || userId.trim() === '') {
@@ -136,6 +139,7 @@ export class MemoryEngine {
       if (!organizationId || organizationId.trim() === '') {
         return fail(new ValidationError('Organization ID is required for multi-tenant AI memory (fail-closed)'));
       }
+      if (!agentId?.trim()) return fail(new ValidationError('Agent scope is required for AI memory'));
       if (!key || key.trim() === '') {
         return fail(new ValidationError('Memory key is required'));
       }
@@ -197,24 +201,15 @@ export class MemoryEngine {
     agentId?: AgentId | string
   ): Promise<Result<string | null, AppError>> {
     try {
-      if (!userId) {
-        return fail(new ValidationError('User ID is required for AI memory recall'));
-      }
+      if (!userId?.trim() || !organizationId?.trim() || !agentId?.trim()) return ok(null);
 
-      let query = this.supabase
+      const { data, error } = await this.supabase
         .from('ai_agent_memories')
         .select('memory_value, expires_at')
         .eq('user_id', userId)
+        .eq('organization_id', organizationId)
+        .eq('agent_id', agentId)
         .eq('memory_key', key.trim());
-
-      if (organizationId) {
-        query = query.eq('organization_id', organizationId);
-      }
-      if (agentId) {
-        query = query.eq('agent_id', agentId);
-      }
-
-      const { data, error } = await query;
 
       if (error) {
         return fail(new AppError(`Database query failure for AI memory recall: ${error.message}`, 500));
@@ -247,11 +242,10 @@ export class MemoryEngine {
     promptText?: string
   ): Promise<string> {
     try {
-      if (!userId) return '';
-      const orgId = organizationId || '';
+      if (!userId?.trim() || !organizationId?.trim() || !agentId?.trim()) return '';
 
       const retriever = new MemoryRetriever(this.supabase);
-      const memories = await retriever.getRelevantMemories(userId, orgId, String(agentId), promptText);
+      const memories = await retriever.getRelevantMemories(userId, organizationId, agentId, promptText);
 
       if (!memories || memories.length === 0) return '';
 
@@ -270,7 +264,7 @@ export class MemoryEngine {
   }
 
   /**
-   * Clears memories for a user, optionally scoped to organization and agent.
+   * Clears memories for the specified user, organization, and agent.
    */
   public async clearMemory(
     userId: string,
@@ -278,18 +272,14 @@ export class MemoryEngine {
     agentId?: AgentId | string
   ): Promise<Result<void, AppError>> {
     try {
-      if (!userId) return fail(new ValidationError('User ID is required'));
-
-      let query = this.supabase.from('ai_agent_memories').delete().eq('user_id', userId);
-
-      if (organizationId) {
-        query = query.eq('organization_id', organizationId);
-      }
-      if (agentId) {
-        query = query.eq('agent_id', agentId);
+      if (!userId?.trim() || !organizationId?.trim() || !agentId?.trim()) {
+        return fail(new ValidationError('User, organization, and agent scope are required to clear memory'));
       }
 
-      const { error } = await query;
+      const { error } = await this.supabase.from('ai_agent_memories').delete()
+        .eq('user_id', userId)
+        .eq('organization_id', organizationId)
+        .eq('agent_id', agentId);
       if (error) {
         return fail(new AppError(`Failed to clear memories: ${error.message}`, 500));
       }

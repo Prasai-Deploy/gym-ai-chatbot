@@ -10,7 +10,6 @@ import { MemberAnalyticsCard } from '../components/analytics/MemberAnalyticsCard
 import { AttendanceAnalyticsCard } from '../components/analytics/AttendanceAnalyticsCard';
 import { TrainerAnalyticsCard } from '../components/analytics/TrainerAnalyticsCard';
 import { RetentionAnalyticsCard } from '../components/analytics/RetentionAnalyticsCard';
-import { DeferredFinancialsNotice } from '../components/analytics/DeferredFinancialsNotice';
 
 export const OwnerAnalyticsPage: React.FC = () => {
   const [window, setWindow] = useState<TimeWindow>('30d');
@@ -143,8 +142,6 @@ export const OwnerAnalyticsPage: React.FC = () => {
             {/* 4. Trainer Workload & Client Assignments */}
             <TrainerAnalyticsCard data={analyticsData.trainers} />
 
-            {/* 5. Deferred B2B Financials Notice */}
-            <DeferredFinancialsNotice notice={analyticsData.financials} />
           </div>
         )}
       </main>

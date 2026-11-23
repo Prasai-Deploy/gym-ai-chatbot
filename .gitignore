@@ -10,6 +10,10 @@ coverage/
 *.db
 *.js
 !server.js
+!backend/scripts/apply_staging_migrations.js
 backups/
 *.dump
 *.sql.bak
+
+# Disposable Phase 16B database and browser test artifacts
+/.tmp/phase16b/

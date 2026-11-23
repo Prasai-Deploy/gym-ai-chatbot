@@ -5,17 +5,27 @@ import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { Navigate, useNavigate, useLocation, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { authReturnPath, rememberAuthReturn } from '../lib/authReturn';
 import { LOGIN_BACKGROUND_VIDEO } from '../config/loginBackground';
-import { ArrowLeft, CreditCard } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 export function Login() {
   const [demoLoading, setDemoLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [emailMode, setEmailMode] = useState<'login' | 'register' | 'recover'>('login');
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
   const { user, loading, rehydrate } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as any)?.from?.pathname || '/v3/dashboard';
+  const isRecovery = new URLSearchParams(location.search).get('recovery') === '1';
+  const requested = (location.state as { from?: { pathname?: unknown; search?: unknown } } | null)?.from;
+  const from = authReturnPath(typeof requested?.pathname === 'string'
+    ? requested.pathname + (typeof requested.search === 'string' ? requested.search : '') : null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -43,14 +53,52 @@ export function Login() {
     );
   }
 
-  if (user) {
+  if (user && !isRecovery) {
     return <Navigate to={from} replace />;
   }
 
-  // Google login via Supabase OAuth flow (creates account + 14-day trial if new)
+  const handleEmail = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setEmailLoading(true);
+    setAuthError('');
+    setAuthMessage('');
+    try {
+      if (isRecovery) {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        navigate('/v3/profile', { replace: true });
+      } else if (emailMode === 'recover') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/auth/callback?flow=recovery`,
+        });
+        if (error) throw error;
+        setAuthMessage('If an account exists, check your email for a password reset link.');
+      } else {
+        rememberAuthReturn(from);
+        const result = emailMode === 'register'
+          ? await supabase.auth.signUp({ email: email.trim(), password,
+              options: { emailRedirectTo: `${window.location.origin}/auth/callback` } })
+          : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (result.error) throw result.error;
+        if (result.data.session) {
+          if (!await rehydrate()) throw new Error('Unable to restore your session. Please sign in again.');
+          navigate(from, { replace: true });
+        } else {
+          setAuthMessage('Check your email to confirm your account, then sign in.');
+        }
+      }
+    } catch (error: unknown) {
+      setAuthError(error instanceof Error ? error.message : 'Authentication failed. Please try again.');
+    } finally {
+      setEmailLoading(false);
+    }
+  };
+
+  // Supabase OAuth preserves existing account identity and the server controls access.
   const handleLogin = async () => {
     try {
       setGoogleLoading(true);
+      rememberAuthReturn(from);
       const redirectOrigin = window.location.origin;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
@@ -60,12 +108,11 @@ export function Login() {
       });
 
       if (error) {
-        console.error('Google login error:', error);
-        alert(error.message || 'Google login initialization failed.');
+        setAuthError(error.message || 'Google login initialization failed.');
       }
     } catch (err: any) {
       console.error('Google login exception:', err);
-      window.location.href = '/auth/google';
+      setAuthError(err?.message || 'Google login initialization failed.');
     } finally {
       setGoogleLoading(false);
     }
@@ -85,14 +132,6 @@ export function Login() {
         throw new Error(authError?.message || 'Failed to authenticate demo user');
       }
 
-      // Reset demo user data
-      try {
-        const { authApi } = await import('../api/authApi');
-        await authApi.resetDemoUser();
-      } catch {
-        // Continue if reset fails
-      }
-
       // Rehydrate session context
       const restoredUser = await rehydrate();
       if (!restoredUser) {
@@ -109,7 +148,7 @@ export function Login() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center relative overflow-hidden bg-[#050608] select-none">
+    <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center relative overflow-hidden bg-[#050608]">
       {/* Fullscreen Looping Video Background */}
       {!videoError && (
         <>
@@ -148,15 +187,32 @@ export function Login() {
             STRIVA
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 font-medium max-w-xs">
-            Premium AI Health & Performance Operating System
+            Your AI Fitness Companion
           </p>
         </div>
 
-        {/* 14-Day Free Trial Global Announcement Pill */}
+        {/* Free MVP access */}
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 text-xs font-semibold shadow-sm">
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span>Includes 14-Day Free Trial on Signup</span>
+          <span>Free fitness access. No payment required.</span>
         </div>
+
+        <form onSubmit={handleEmail} className="w-full rounded-2xl bg-[#11141D] border border-white/[0.08] p-6 flex flex-col gap-4 text-left">
+          <h2 className="text-lg font-bold text-white">{isRecovery ? 'Choose a new password' : emailMode === 'register' ? 'Create your account' : emailMode === 'recover' ? 'Reset your password' : 'Sign in with email'}</h2>
+          {!isRecovery && <label className="text-sm text-slate-300">Email
+            <input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} className="mt-1 w-full min-h-[44px] rounded-lg bg-[#050608] border border-slate-700 p-3 text-white" />
+          </label>}
+          {(isRecovery || emailMode !== 'recover') && <label className="text-sm text-slate-300">Password
+            <input type="password" autoComplete={emailMode === 'register' || isRecovery ? 'new-password' : 'current-password'} required minLength={emailMode === 'register' || isRecovery ? 8 : 1} value={password} onChange={event => setPassword(event.target.value)} className="mt-1 w-full min-h-[44px] rounded-lg bg-[#050608] border border-slate-700 p-3 text-white" />
+          </label>}
+          {authError && <p role="alert" className="text-sm text-red-400">{authError}</p>}
+          {authMessage && <p role="status" className="text-sm text-lime-400">{authMessage}</p>}
+          <Button type="submit" isLoading={emailLoading} className="w-full">{isRecovery ? 'Save password' : emailMode === 'register' ? 'Register for free' : emailMode === 'recover' ? 'Send reset link' : 'Sign in'}</Button>
+          {!isRecovery && <div className="flex flex-wrap gap-4 text-xs text-slate-300">
+            <button type="button" className="min-h-[44px] underline" onClick={() => { setEmailMode(emailMode === 'register' ? 'login' : 'register'); setAuthError(''); setAuthMessage(''); }}>{emailMode === 'register' ? 'Already registered? Sign in' : 'Create a free account'}</button>
+            <button type="button" className="min-h-[44px] underline" onClick={() => { setEmailMode(emailMode === 'recover' ? 'login' : 'recover'); setAuthError(''); setAuthMessage(''); }}>{emailMode === 'recover' ? 'Back to sign in' : 'Forgot password?'}</button>
+          </div>}
+        </form>
 
         {/* Actions Card */}
         <div className="w-full rounded-2xl bg-[#11141D] border border-white/[0.08] p-6 flex flex-col gap-4 shadow-xl">
@@ -166,12 +222,12 @@ export function Login() {
             disabled={googleLoading}
             className="w-full py-3.5 rounded-xl bg-white hover:bg-slate-100 active:bg-slate-200 text-black font-bold text-xs sm:text-sm flex items-center justify-center gap-3 transition-colors shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-60 cursor-pointer"
           >
-            <img src="https://www.google.com/favicon.ico" className="w-4 h-4" alt="Google" />
+            <span className="w-4 h-4 font-bold" aria-hidden="true">G</span>
             <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
           </button>
 
           <p className="text-[11px] text-slate-400 leading-relaxed -mt-1">
-            Global access for all athletes. Signing in with Google creates your account and starts your 14-day free trial. No credit card required.
+            Register or sign in to use STRIVA. No subscription or trial activation required.
           </p>
 
           <div className="flex items-center gap-3 my-1">
@@ -188,7 +244,7 @@ export function Login() {
             onClick={handleDemoLogin}
             rightIcon={<ArrowRight className="w-4 h-4" />}
           >
-            Explore as PRO Demo User
+            Explore demo account
           </Button>
 
           <span className="text-[11px] text-slate-400">
@@ -196,16 +252,8 @@ export function Login() {
           </span>
         </div>
 
-        {/* Quick Links: Pricing & Home */}
+        {/* Home link */}
         <div className="flex items-center gap-4 text-xs font-medium text-slate-400">
-          <Link
-            to="/pricing"
-            className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer py-1 px-2.5 rounded-lg hover:bg-white/[0.04]"
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>View Plans (₹799/mo)</span>
-          </Link>
-          <span>•</span>
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer py-1 px-2.5 rounded-lg hover:bg-white/[0.04]"
@@ -218,7 +266,7 @@ export function Login() {
         {/* Footer */}
         <div className="flex items-center gap-1.5 text-xs text-slate-500">
           <Shield className="w-3.5 h-3.5" />
-          <span>Enterprise End-to-End Encrypted</span>
+          <span>Secure sign-in powered by Supabase</span>
         </div>
       </motion.div>
     </div>

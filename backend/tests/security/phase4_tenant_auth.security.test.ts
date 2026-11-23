@@ -5,8 +5,8 @@ import { requireRoles } from '../../src/middleware/rbac.middleware';
 import { AuthError, ForbiddenError } from '../../src/errors/AppError';
 
 // Mock Supabase Database Client
-vi.mock('../../src/database/supabase', () => ({
-  supabase: {
+vi.mock('../../src/database/supabase', () => {
+  const mockDb = {
     auth: {
       getUser: vi.fn(async (token: string) => {
         if (token === 'valid-member-token') {
@@ -16,7 +16,7 @@ vi.mock('../../src/database/supabase', () => ({
           return { data: { user: { id: 'usr-owner-1', email: 'owner@striva.app', user_metadata: { role: 'Organization Owner' } } }, error: null };
         }
         if (token === 'valid-superadmin-token') {
-          return { data: { user: { id: 'usr-super-1', email: 'super@striva.app', user_metadata: { role: 'Platform Super Admin' } } }, error: null };
+          return { data: { user: { id: 'usr-super-1', email: 'super@striva.app', app_metadata: { role: 'Platform Super Admin' } } }, error: null };
         }
         return { data: { user: null }, error: new Error('Invalid token') };
       }),
@@ -27,13 +27,13 @@ vi.mock('../../src/database/supabase', () => ({
         eq: vi.fn((col: string, val: string) => {
           if (table === 'organization_members' && (val === 'usr-member-1' || val === 'usr-owner-1')) {
             return Promise.resolve({
-              data: [{ organization_id: 'org-valid-100', role: 'Member' }],
+              data: [{ organization_id: 'org-valid-100', user_id: val, role: 'Member', status: 'active' }],
               error: null,
             });
           }
           if (table === 'organizations' && val === 'usr-owner-1') {
             return Promise.resolve({
-              data: [{ id: 'org-valid-100' }],
+              data: [{ id: 'org-valid-100', owner_id: 'usr-owner-1' }],
               error: null,
             });
           }
@@ -41,8 +41,9 @@ vi.mock('../../src/database/supabase', () => ({
         }),
       };
     }),
-  },
-}));
+  };
+  return { supabase: mockDb, supabaseAdmin: mockDb };
+});
 
 describe('Sprint 4 — Phase 4 Security: JWT Auth, Tenant Isolation & RBAC', () => {
 
@@ -129,7 +130,7 @@ describe('Sprint 4 — Phase 4 Security: JWT Auth, Tenant Isolation & RBAC', () 
 
       await tenantMiddleware(req, res, next);
       expect(req.organizationContext).toBeUndefined();
-      expect(next).toHaveBeenCalledWith();
+      expect(next).toHaveBeenCalledWith(expect.any(ForbiddenError));
     });
   });
 
@@ -151,8 +152,8 @@ describe('Sprint 4 — Phase 4 Security: JWT Auth, Tenant Isolation & RBAC', () 
 
     it('allows Organization Owner users access to management endpoints', async () => {
       const req: any = {
-        user: { id: 'usr-owner-1', user_metadata: { role: 'Organization Owner' } },
-        organizationContext: { roleKey: 'Organization Owner' },
+        user: { id: 'usr-owner-1' },
+        organizationContext: { organizationId: 'org-valid-100', roleKey: 'Organization Owner' },
       };
       const res: any = {};
       const next = vi.fn();
@@ -163,14 +164,14 @@ describe('Sprint 4 — Phase 4 Security: JWT Auth, Tenant Isolation & RBAC', () 
       expect(next).toHaveBeenCalledWith();
     });
 
-    it('allows Platform Super Admin users unconditional access across all endpoints', async () => {
+    it('allows trusted platform administrators when explicitly listed', async () => {
       const req: any = {
-        user: { id: 'usr-super-1', user_metadata: { role: 'Platform Super Admin' } },
+        user: { id: 'usr-super-1', app_metadata: { role: 'Platform Super Admin' } },
       };
       const res: any = {};
       const next = vi.fn();
 
-      const middleware = requireRoles(['Organization Owner']);
+      const middleware = requireRoles(['Platform Super Admin', 'Organization Owner']);
       middleware(req, res, next);
 
       expect(next).toHaveBeenCalledWith();

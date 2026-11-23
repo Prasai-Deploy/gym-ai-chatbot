@@ -79,7 +79,9 @@ export const BillingDashboard: React.FC = () => {
   }
 
   const sub = data?.subscription;
-  const renewalDate = currentPeriodEnd || sub?.current_period_end;
+  const coverageEnd = currentPeriodEnd || sub?.current_period_end;
+  const showExpiredTrial = isExpired && sub?.status === 'trialing' && Boolean(sub.trial_started_at);
+  const canCancelAutoRenew = !isDemo && (sub?.status === 'active' || sub?.status === 'past_due') && !cancelAtPeriodEnd;
   const intervalDisplay = sub?.interval === 'yearly' ? 'Annual (₹6,999/yr)' : 'Monthly (₹799/mo)';
 
   // Determine single-plan display labels
@@ -151,7 +153,7 @@ export const BillingDashboard: React.FC = () => {
         )}
 
         {/* Expired Trial Dedicated Callout */}
-        {isExpired && (
+        {showExpiredTrial && (
           <div className="bg-orange-500/10 border border-orange-500/30 text-orange-200 text-xs sm:text-sm p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />
@@ -191,7 +193,7 @@ export const BillingDashboard: React.FC = () => {
               </p>
             </div>
 
-            {isActive && !cancelAtPeriodEnd && (
+            {canCancelAutoRenew && (
               <button
                 onClick={handleCancelSubscription}
                 disabled={canceling}
@@ -215,10 +217,10 @@ export const BillingDashboard: React.FC = () => {
             <div className="bg-[#181C28]/60 p-4 rounded-xl border border-white/[0.04]">
               <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                {isTrial ? 'Trial Expiration' : 'Renewal Date'}
+                {isTrial ? 'Trial Expiration' : 'Paid Coverage Ends'}
               </span>
               <p className="text-sm font-semibold text-white mt-1">
-                {renewalDate ? new Date(renewalDate).toLocaleDateString() : 'Active'}
+                {coverageEnd ? new Date(coverageEnd).toLocaleDateString() : '—'}
               </p>
             </div>
 
@@ -227,9 +229,9 @@ export const BillingDashboard: React.FC = () => {
               <p className="text-sm font-semibold text-white mt-1">
                 {cancelAtPeriodEnd
                   ? 'Cancels at Period End'
-                  : isTrial
+                  : isTrial || sub?.status === 'canceled'
                   ? 'No Auto-Charge'
-                  : 'Active Auto-Renew'}
+                  : canCancelAutoRenew ? 'Active Auto-Renew' : '—'}
               </p>
             </div>
           </div>

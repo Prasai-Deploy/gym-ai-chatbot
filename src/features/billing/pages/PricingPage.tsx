@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { billingApi } from '../../../api/billingApi';
 import { useEntitlement } from '../../../hooks/useEntitlement';
 import { useAuth } from '../../../context/AuthContext';
@@ -31,16 +31,20 @@ const loadRazorpayScript = (): Promise<boolean> => {
     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
     script.async = true;
     script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    script.onerror = () => {
+      script.remove();
+      resolve(false);
+    };
     document.body.appendChild(script);
   });
 };
 
 export const PricingPage: React.FC = () => {
   const navigate = useNavigate();
+  const [search] = useSearchParams();
   const { user } = useAuth();
   const { isTrial, isActive, isExpired, daysRemaining } = useEntitlement();
-  const [interval, setInterval] = useState<'monthly' | 'yearly'>('yearly');
+  const [interval, setInterval] = useState<'monthly' | 'yearly'>(search.get('interval') === 'monthly' ? 'monthly' : 'yearly');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +55,7 @@ export const PricingPage: React.FC = () => {
 
   const handleCheckout = async () => {
     if (!user) {
-      navigate('/login', { state: { from: { pathname: '/pricing' } } });
+      navigate('/login', { state: { from: { pathname: '/pricing', search: `?interval=${interval}` } } });
       return;
     }
 
@@ -83,10 +87,10 @@ export const PricingPage: React.FC = () => {
               }
               // Verify Payment Signature on Backend using HMAC SHA-256
               await billingApi.verifyRazorpayPayment({
+                checkout_id: res.checkoutId,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_subscription_id: response.razorpay_subscription_id || res.subscriptionId,
                 razorpay_signature: response.razorpay_signature,
-                interval,
               });
               navigate(`/checkout/success?interval=${interval}`);
             } catch (vErr: any) {

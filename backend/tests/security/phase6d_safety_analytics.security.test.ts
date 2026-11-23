@@ -35,7 +35,7 @@ describe('Phase 6D TRINETRA Safety, Abuse Protection & Analytics Suite', () => {
     };
 
     mockUsageRepo = {
-      recordUsage: vi.fn().mockResolvedValue({ isSuccess: () => true, value: {} }),
+      recordUsage: vi.fn().mockResolvedValue({ isSuccess: () => true, isFailure: () => false, value: {} }),
       getUsageByOrganization: vi.fn().mockResolvedValue({ isSuccess: () => true, value: [] }),
     };
 

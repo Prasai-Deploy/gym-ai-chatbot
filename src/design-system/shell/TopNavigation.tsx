@@ -18,7 +18,7 @@ export const TopNavigation: React.FC<TopNavigationProps> = React.memo(({
   onOpenCommandPalette,
   onNavigate,
   onLogout,
-  unreadCount = 2,
+  unreadCount = 0,
   user,
   currentPageTitle,
 }) => {

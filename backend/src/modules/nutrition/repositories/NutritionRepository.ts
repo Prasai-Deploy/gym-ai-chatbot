@@ -1,3 +1,4 @@
+import { calendarDayWindow } from '../../../shared/time/calendarDay';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { BaseRepository } from '@shared/database/repositories/BaseRepository';
 import { Result, ok, fail } from '@shared/core/Result';
@@ -124,13 +125,23 @@ export class NutritionRepository extends BaseRepository<NutritionLogRecord> {
     }
   }
 
-  // -- WATER LOGS (Optional Telemetry Source, Phase 9B Bridged) --
-  public async getWaterLogs(userId: string, dateStr: string): Promise<Result<WaterLogRecord[], AppError>> {
+  public async getTargets(userId: string): Promise<Result<any, AppError>> {
     try {
+      const { data, error } = await this.supabase.from('v2_fitness_profiles')
+        .select('calorie_target_kcal,protein_target_g,carbs_target_g,fat_target_g,water_target_ml').eq('id', userId).maybeSingle();
+      return error ? fail(new AppError('Nutrition targets unavailable', 503)) : ok(data);
+    } catch { return fail(new AppError('Nutrition targets unavailable', 503)); }
+  }
+
+  // -- WATER LOGS (Optional Telemetry Source, Phase 9B Bridged) --
+  public async getWaterLogs(userId: string, dateStr: string, timezone = 'UTC'): Promise<Result<WaterLogRecord[], AppError>> {
+    try {
+      const window = calendarDayWindow(dateStr, timezone);
       const { data, error } = await this.supabase
         .from('water_logs')
         .select('*')
         .eq('profile_id', userId)
+        .gte('created_at', window.start).lt('created_at', window.end)
         .order('created_at', { ascending: true });
 
       if (error) {
@@ -140,7 +151,7 @@ export class NutritionRepository extends BaseRepository<NutritionLogRecord> {
       return ok((data || []) as WaterLogRecord[]);
     } catch (err: any) {
       logger.warn({ err, userId, dateStr }, '[NutritionRepository] water_logs query exception');
-      return fail(new AppError(err.message, 500));
+      return fail(err instanceof AppError ? err : new AppError('Hydration data is unavailable', 500));
     }
   }
 
@@ -151,6 +162,7 @@ export class NutritionRepository extends BaseRepository<NutritionLogRecord> {
         .insert({
           profile_id: userId,
           amount_ml: dto.amount_ml,
+          ...(dto.date ? { created_at: (() => { const window = calendarDayWindow(dto.date!, dto.timezone); const now = new Date().toISOString(); return now >= window.start && now < window.end ? now : window.start; })() } : {}),
         })
         .select()
         .single();

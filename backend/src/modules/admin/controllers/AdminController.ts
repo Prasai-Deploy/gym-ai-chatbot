@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AdminService } from '../services/AdminService';
+import { getRole } from '@middleware/rbac.middleware';
 import { AssignPlanSchema } from '../domain/AdminSchemas';
 import { ValidationError, ForbiddenError } from '@errors/AppError';
 
@@ -9,16 +10,14 @@ export class AdminController {
   public getDashboardData = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = req.organizationContext?.organizationId;
-      const user = (req as any).user;
-      const userRole = user?.user_metadata?.role || req.organizationContext?.roleKey || user?.role;
-      const isSuperAdmin = userRole === 'Platform Super Admin';
+      const isSuperAdmin = getRole(req) === 'Platform Super Admin';
 
       // Non-superadmin callers require verified organization context
       if (!isSuperAdmin && !orgId) {
         throw new ForbiddenError('Organization tenant context required for dashboard stats');
       }
 
-      const result = await this.service.getDashboardStats(isSuperAdmin && !orgId ? undefined : orgId);
+      const result = await this.service.getDashboardStats(orgId);
       if (result.isFailure()) throw result.error;
       return res.status(200).json({ success: true, data: result.value });
     } catch (err) {
@@ -29,9 +28,7 @@ export class AdminController {
   public getMembers = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = req.organizationContext?.organizationId;
-      const user = (req as any).user;
-      const userRole = user?.user_metadata?.role || req.organizationContext?.roleKey || user?.role;
-      const isSuperAdmin = userRole === 'Platform Super Admin';
+      const isSuperAdmin = getRole(req) === 'Platform Super Admin';
 
       if (!isSuperAdmin && !orgId) {
         throw new ForbiddenError('Organization tenant context required for member directory');
@@ -45,7 +42,7 @@ export class AdminController {
         limit,
         offset,
         search,
-        organizationId: isSuperAdmin && !orgId ? undefined : orgId,
+        organizationId: orgId,
       });
       if (result.isFailure()) throw result.error;
       return res.status(200).json({ success: true, data: result.value });

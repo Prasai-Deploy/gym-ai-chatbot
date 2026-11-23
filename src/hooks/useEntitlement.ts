@@ -1,3 +1,4 @@
+/** Retained monetization compatibility; active consumer pages do not depend on this module. */
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { entitlementApi, EntitlementInfo, EntitlementState } from '../api/entitlementApi';
@@ -5,6 +6,8 @@ import { entitlementApi, EntitlementInfo, EntitlementState } from '../api/entitl
 export const ENTITLEMENT_QUERY_KEY = ['entitlement', 'status'] as const;
 
 export interface UseEntitlementResult {
+  isFreeMvp: boolean;
+  consumerBillingEnabled: boolean;
   state: EntitlementState;
   hasAccess: boolean;
   daysRemaining: number;
@@ -29,7 +32,7 @@ export function useEntitlement(): UseEntitlementResult {
   const { user, loading: authLoading } = useAuth();
 
   const query = useQuery<EntitlementInfo, Error>({
-    queryKey: ENTITLEMENT_QUERY_KEY,
+    queryKey: [...ENTITLEMENT_QUERY_KEY, user?.id],
     queryFn: async () => {
       return entitlementApi.getStatus();
     },
@@ -40,7 +43,7 @@ export function useEntitlement(): UseEntitlementResult {
   });
 
   const isLoading = authLoading || (!!user && query.isLoading);
-  const data = query.data;
+  const data = user && !query.error ? query.data : undefined;
 
   // Derive state safely with strict fail-closed defaults
   // If no data and not loading, or on error: fail closed (hasAccess: false, EXPIRED)
@@ -55,6 +58,8 @@ export function useEntitlement(): UseEntitlementResult {
   const limits = data?.limits ?? null;
 
   return {
+    isFreeMvp: data?.productMode === 'mvp_free',
+    consumerBillingEnabled: data?.consumerBillingEnabled === true,
     state,
     hasAccess,
     daysRemaining,
@@ -68,7 +73,7 @@ export function useEntitlement(): UseEntitlementResult {
     error: query.error || null,
     refetch: query.refetch,
     isTrial: state === 'TRIAL',
-    isActive: state === 'ACTIVE',
+    isActive: state === 'ACTIVE' || state === 'MVP_FREE',
     isGracePeriod: state === 'GRACE_PERIOD',
     isExpired: state === 'EXPIRED',
     isCancelled: state === 'CANCELLED',

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Dropdown, DropdownItem } from '../components/Dropdown';
 import { Avatar } from '../components/Avatar';
-import { User, Settings, CreditCard, Shield, LogOut, Sparkles } from '../icons';
+import { User, Settings, Shield, LogOut, Sparkles } from '../icons';
 
 export interface ProfileMenuProps {
   user?: {
@@ -25,12 +25,6 @@ export const ProfileMenu: React.FC<ProfileMenuProps> = React.memo(({
       label: 'My Profile',
       icon: <User className="w-4 h-4 text-orange-400" />,
       onClick: () => onNavigate?.('/v3/profile'),
-    },
-    {
-      id: 'billing',
-      label: 'Membership & Billing',
-      icon: <CreditCard className="w-4 h-4 text-emerald-400" />,
-      onClick: () => onNavigate?.('/v3/billing'),
     },
     {
       id: 'settings',

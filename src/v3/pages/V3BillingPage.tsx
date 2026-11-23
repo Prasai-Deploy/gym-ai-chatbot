@@ -1,7 +1,7 @@
 import React from 'react';
-import { BillingDashboard } from '../../features/billing/pages/BillingDashboard';
+import { Navigate } from 'react-router-dom';
 
 export const V3BillingPage: React.FC = () => {
-  return <BillingDashboard />;
+  return <Navigate to="/past-payments" replace />;
 };
 

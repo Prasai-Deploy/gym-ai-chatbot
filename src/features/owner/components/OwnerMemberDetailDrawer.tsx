@@ -27,13 +27,6 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
       .slice(0, 2);
   };
 
-  const getDaysRemaining = (endsAt: string | null) => {
-    if (!endsAt) return null;
-    const diffMs = new Date(endsAt).getTime() - Date.now();
-    const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    return days > 0 ? days : 0;
-  };
-
   return (
     <Drawer
       isOpen={isOpen}
@@ -99,13 +92,11 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
                   variant={
                     member.status === 'active'
                       ? 'success'
-                      : member.status === 'trial'
-                      ? 'warning'
                       : 'neutral'
                   }
                   size="sm"
                 >
-                  {member.status === 'trial' ? 'Trial' : member.status === 'active' ? 'Active' : 'Inactive'}
+                  {member.status === 'active' ? 'Active' : 'Inactive'}
                 </Badge>
               </div>
             </div>
@@ -117,22 +108,6 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
               Membership State
             </span>
             <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Membership Tier</span>
-                <span className="font-semibold text-white uppercase">
-                  {member.membership.tier ? `${member.membership.tier} Tier` : 'Standard Membership'}
-                </span>
-              </div>
-              {member.membership.isTrial && (
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Trial Period</span>
-                  <span className="font-semibold text-amber-400">
-                    {member.membership.trialEndsAt
-                      ? `${getDaysRemaining(member.membership.trialEndsAt)} days left`
-                      : 'Active 14-day trial'}
-                  </span>
-                </div>
-              )}
               <div className="flex items-center justify-between">
                 <span className="text-slate-400">Member Since</span>
                 <span className="font-semibold text-white">

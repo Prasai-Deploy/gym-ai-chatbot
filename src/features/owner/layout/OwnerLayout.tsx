@@ -6,9 +6,9 @@ import { OwnerAccessDenied } from '../components/OwnerAccessDenied';
 
 export const OwnerLayout: React.FC = () => {
   const { loading: authLoading } = useAuth();
-  const { isAuthorized, role, isDemo } = useOwnerAccess();
+  const { isAuthorized, isLoading, role, isDemo } = useOwnerAccess();
 
-  if (authLoading) {
+  if (authLoading || isLoading) {
     return (
       <div className="min-h-screen bg-[#050608] flex flex-col items-center justify-center gap-3 select-none font-sans">
         <div className="w-8 h-8 border-2 border-orange-500/20 border-t-orange-500 rounded-full animate-spin" />

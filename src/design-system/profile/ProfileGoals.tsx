@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Target, Edit3, Check } from '../icons';
 import { cn } from '../tokens';
 
@@ -11,9 +11,9 @@ export interface ProfileGoalsProps {
 }
 
 export const ProfileGoals: React.FC<ProfileGoalsProps> = React.memo(({
-  primaryGoal = 'Build Strength & Hypertrophy',
-  primaryFrequency = '4 training sessions / week',
-  secondaryGoal = 'Improve Body Composition & Recovery',
+  primaryGoal = '',
+  primaryFrequency = '',
+  secondaryGoal = '',
   onSaveGoals,
   className,
 }) => {
@@ -21,9 +21,16 @@ export const ProfileGoals: React.FC<ProfileGoalsProps> = React.memo(({
   const [primary, setPrimary] = useState(primaryGoal);
   const [secondary, setSecondary] = useState(secondaryGoal);
 
-  const handleSave = () => {
-    setIsEditing(false);
-    onSaveGoals?.(primary, secondary);
+  useEffect(() => { setPrimary(primaryGoal); setSecondary(secondaryGoal); }, [primaryGoal, secondaryGoal]);
+
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true); setError('');
+    try { await onSaveGoals?.(primary, secondary); setIsEditing(false); }
+    catch (err: any) { setError(err.message || 'Goals were not saved.'); }
+    finally { setSaving(false); }
   };
 
   return (
@@ -39,7 +46,8 @@ export const ProfileGoals: React.FC<ProfileGoalsProps> = React.memo(({
           onClick={() => (isEditing ? handleSave() : setIsEditing(true))}
           className="text-xs font-semibold text-lime-400 hover:text-lime-300 flex items-center gap-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-500 rounded"
         >
-          {isEditing ? (
+          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      {isEditing ? (
             <>
               <Check className="w-3.5 h-3.5" />
               <span>Save</span>
@@ -53,12 +61,14 @@ export const ProfileGoals: React.FC<ProfileGoalsProps> = React.memo(({
         </button>
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {isEditing ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-semibold text-slate-400">Primary Goal</label>
             <input
               type="text"
+              aria-label="Primary goal"
               value={primary}
               onChange={(e) => setPrimary(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-[#181C28] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-lime-500"
@@ -68,6 +78,7 @@ export const ProfileGoals: React.FC<ProfileGoalsProps> = React.memo(({
             <label className="text-[11px] font-semibold text-slate-400">Secondary Goal</label>
             <input
               type="text"
+              aria-label="Secondary goal"
               value={secondary}
               onChange={(e) => setSecondary(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-[#181C28] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-lime-500"
@@ -80,14 +91,14 @@ export const ProfileGoals: React.FC<ProfileGoalsProps> = React.memo(({
           <div className="p-3 rounded-xl bg-[#181C28]/60 border border-white/[0.04] flex flex-col gap-0.5">
             <span className="text-xs font-medium text-slate-400">Primary Focus</span>
             <span className="text-sm font-bold text-white tracking-tight">
-              {primary} • <span className="text-xs font-normal text-slate-400">{primaryFrequency}</span>
+              {primary || 'Not set'} • <span className="text-xs font-normal text-slate-400">{primaryFrequency}</span>
             </span>
           </div>
 
           {/* Secondary Goal */}
           <div className="p-3 rounded-xl bg-[#181C28]/60 border border-white/[0.04] flex flex-col gap-0.5">
             <span className="text-xs font-medium text-slate-400">Secondary Focus</span>
-            <span className="text-sm font-bold text-white tracking-tight">{secondary}</span>
+            <span className="text-sm font-bold text-white tracking-tight">{secondary || 'Not set'}</span>
           </div>
         </div>
       )}

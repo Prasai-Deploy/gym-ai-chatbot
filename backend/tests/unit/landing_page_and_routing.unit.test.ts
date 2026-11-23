@@ -92,12 +92,10 @@ describe('STRIVA V2 Phase 14B-1 — Public Landing Page, Routing & Health Verifi
       expect(landingRouteIndex).toBeGreaterThan(publicLayoutIndex);
     });
 
-    it('TEST 10: Pricing page is publicly accessible without forced login redirection', () => {
-      const publicLayoutIndex = routerContent.indexOf('<Route element={<PublicLayout />}>');
-      const pricingRouteIndex = routerContent.indexOf('<Route path="/pricing" element={<PricingPage />} />');
-      expect(pricingRouteIndex).toBeGreaterThan(publicLayoutIndex);
-      // Confirm /pricing is NOT inside ProtectedRoute in router
-      expect(routerContent).not.toContain('<ProtectedRoute><PricingPage /></ProtectedRoute>');
+    it('TEST 10: Retired purchase routes redirect without mounting pricing or checkout', () => {
+      expect(routerContent).toContain('path="/pricing" element={<ProtectedRoute><Navigate to="/v3/dashboard"');
+      expect(routerContent).toContain('path="/checkout/*" element={<ProtectedRoute><Navigate to="/v3/profile"');
+      expect(routerContent).not.toMatch(/<PricingPage\b|<CheckoutSuccessPage\b|<ConsumerBillingRoute\b/);
     });
 
     it('TEST 11: Catch-all unknown routes redirect to public root /', () => {
@@ -124,7 +122,7 @@ describe('STRIVA V2 Phase 14B-1 — Public Landing Page, Routing & Health Verifi
 
     it('TEST 14: Login component extracts from destination and navigates to target after authentication', () => {
       expect(loginContent).toContain('useLocation');
-      expect(loginContent).toContain("const from = (location.state as any)?.from?.pathname || '/v3/dashboard';");
+      expect(loginContent).toContain("const from = authReturnPath(");
       expect(loginContent).toContain('<Navigate to={from} replace />');
       expect(loginContent).toContain('navigate(from, { replace: true });');
     });
@@ -144,7 +142,7 @@ describe('STRIVA V2 Phase 14B-1 — Public Landing Page, Routing & Health Verifi
     it('TEST 16: Unauthenticated users attempting checkout are safely routed to /login preserving /pricing destination', () => {
       expect(pricingContent).toContain('useAuth');
       expect(pricingContent).toContain("if (!user) {");
-      expect(pricingContent).toContain("navigate('/login', { state: { from: { pathname: '/pricing' } } });");
+      expect(pricingContent).toContain("pathname: '/pricing', search: `?interval=${interval}`");
     });
 
     it('TEST 17: Navigation dynamically displays Back to Home for public visitors vs Back to Billing for members', () => {
@@ -169,7 +167,7 @@ describe('STRIVA V2 Phase 14B-1 — Public Landing Page, Routing & Health Verifi
       expect(landingContent).toContain('Capabilities');
       expect(landingContent).toContain('Product Preview');
       expect(landingContent).toContain('How It Works');
-      expect(landingContent).toContain('Pricing');
+      expect(landingContent).toContain('Free access');
       expect(landingContent).toContain('FAQ');
     });
 
@@ -200,17 +198,17 @@ describe('STRIVA V2 Phase 14B-1 — Public Landing Page, Routing & Health Verifi
       expect(landingContent).toContain('Progress with TRINETRA AI');
     });
 
-    it('TEST 24: Pricing section strictly displays verified pricing (₹799/mo and ₹6,999/yr with ~27% savings)', () => {
-      expect(landingContent).toContain('₹799');
-      expect(landingContent).toContain('₹6,999');
-      expect(landingContent).toContain('Save ~27%');
-      expect(landingContent).toContain('14-Day Free Trial');
+    it('TEST 24: Free MVP replaces purchase pricing and trial countdown copy', () => {
+      expect(landingContent).toContain('Create your free account');
+      expect(landingContent).toContain('No payment, subscription or trial expiry.');
+      expect(landingContent).not.toContain('?799');
+      expect(landingContent).not.toContain('14-Day Free Trial');
     });
 
     it('TEST 25: FAQ section contains answers on TRINETRA AI, trial, mobile support, and data privacy', () => {
       expect(landingContent).toContain('What is STRIVA');
       expect(landingContent).toContain('TRINETRA AI Coach');
-      expect(landingContent).toContain('14-day free trial');
+      expect(landingContent).toContain('What is included in the free MVP?');
       expect(landingContent).toContain('mobile devices');
       expect(landingContent).toContain('Row Level Security');
     });

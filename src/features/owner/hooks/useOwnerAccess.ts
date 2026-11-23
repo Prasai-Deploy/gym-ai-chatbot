@@ -12,15 +12,16 @@ export const OWNER_ROLES = [
 
 export function useOwnerAccess() {
   const { user } = useAuth();
-  const { data: overview, error } = useOwnerOverview();
+  const { data: overview, error, isLoading } = useOwnerOverview();
 
-  const userRole = user?.role || '';
+  const userRole = overview?.viewerRole ?? '';
   const isDemo = user?.email?.toLowerCase() === 'demo@sweatfix.com' || userRole === 'Demo User';
 
   // Demo users cannot access the real gym owner OS
   if (isDemo) {
     return {
       isAuthorized: false,
+      isLoading: false,
       role: 'Demo User',
       isOwner: false,
       isManager: false,
@@ -51,10 +52,11 @@ export function useOwnerAccess() {
   const isBackendForbidden = (error as any)?.status === 403;
 
   const isStaff = isSuperAdmin || isOwner || isManager || isDirectOwner || isFrontDesk || isTrainer;
-  const isAuthorized = !isBackendForbidden && isStaff;
+  const isAuthorized = !isBackendForbidden && Boolean(user?.id) && isStaff;
 
   return {
     isAuthorized,
+    isLoading,
     role: userRole || (isDirectOwner ? 'Organization Owner' : 'Member'),
     isOwner: isOwner || isDirectOwner,
     isManager,

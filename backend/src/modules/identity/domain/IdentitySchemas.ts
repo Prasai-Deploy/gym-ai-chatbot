@@ -22,6 +22,14 @@ export const FitnessProfileSchema = z.object({
   target_weight_kg: z.number().positive().nullable(),
   primary_goal: z.string().nullable(),
   medical_conditions: z.array(z.string()).default([]),
+  calorie_target_kcal: z.number().int().positive().max(10000).nullable().optional(),
+  protein_target_g: z.number().positive().max(1000).nullable().optional(),
+  carbs_target_g: z.number().positive().max(2000).nullable().optional(),
+  fat_target_g: z.number().positive().max(1000).nullable().optional(),
+  water_target_ml: z.number().int().positive().max(10000).nullable().optional(),
+  age_years: z.number().int().min(13).max(120).nullable().optional(),
+  training_frequency: z.string().max(100).nullable().optional(),
+  secondary_goal: z.string().max(500).nullable().optional(),
 });
 export type FitnessProfile = z.infer<typeof FitnessProfileSchema>;
 

@@ -31,7 +31,7 @@ export const OrgPlansGrid: React.FC<Props> = ({
       <div>
         <h3 className="text-base font-bold text-white tracking-tight">Gym Software License Plans</h3>
         <p className="text-xs text-slate-400 mt-0.5">
-          Select an enterprise tier tailored to your facility headcount and operational scale
+          Compare plans for your facility.
         </p>
       </div>
 
@@ -146,15 +146,15 @@ export const OrgPlansGrid: React.FC<Props> = ({
                     type="button"
                     id={`select-plan-${plan.plan_code}`}
                     onClick={() => onSelectPlan?.(plan.plan_code)}
-                    disabled={isLoadingCheckout}
+                    disabled={isLoadingCheckout || !onSelectPlan}
                     className="w-full min-h-[44px] py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition-all shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                   >
                     {isLoadingCheckout ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <>
-                        <span>Select Plan</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <span>{onSelectPlan ? 'Select Plan' : 'Checkout Unavailable'}</span>
+                        {onSelectPlan && <ArrowRight className="w-3.5 h-3.5" />}
                       </>
                     )}
                   </button>

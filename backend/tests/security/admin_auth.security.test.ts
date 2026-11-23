@@ -4,10 +4,11 @@ import { requireAdmin, ALLOWED_ADMIN_ROLES } from '../../src/middleware/auth.mid
 import { AuthError, ForbiddenError } from '../../src/errors/AppError';
 
 describe('Admin Authorization Security Tests (requireAdmin Middleware)', () => {
-  const createMockReqRes = (user?: any, headers: Record<string, string> = {}) => {
+  const createMockReqRes = (user?: any, headers: Record<string, string> = {}, roleKey?: string) => {
     const req = {
       headers,
       user,
+      organizationContext: roleKey ? { organizationId: 'org-fixture', roleKey } : undefined,
     } as unknown as Request;
 
     const res = {} as Response;
@@ -41,8 +42,8 @@ describe('Admin Authorization Security Tests (requireAdmin Middleware)', () => {
   });
 
   it('3. Trainer role → Rejected with ForbiddenError (403)', async () => {
-    const user = { id: 'usr-2', user_metadata: { role: 'Trainer' } };
-    const { req, res, next } = createMockReqRes(user);
+    const user = { id: 'usr-2' };
+    const { req, res, next } = createMockReqRes(user, {}, 'Trainer');
 
     await requireAdmin(req, res, next);
 
@@ -54,8 +55,8 @@ describe('Admin Authorization Security Tests (requireAdmin Middleware)', () => {
   });
 
   it('4. Front Desk role → Rejected with ForbiddenError (403)', async () => {
-    const user = { id: 'usr-3', user_metadata: { role: 'Front Desk' } };
-    const { req, res, next } = createMockReqRes(user);
+    const user = { id: 'usr-3' };
+    const { req, res, next } = createMockReqRes(user, {}, 'Front Desk');
 
     await requireAdmin(req, res, next);
 
@@ -67,8 +68,8 @@ describe('Admin Authorization Security Tests (requireAdmin Middleware)', () => {
   });
 
   it('5. Gym Manager role → Allowed according to RBAC policy', async () => {
-    const user = { id: 'usr-4', user_metadata: { role: 'Gym Manager' } };
-    const { req, res, next } = createMockReqRes(user);
+    const user = { id: 'usr-4' };
+    const { req, res, next } = createMockReqRes(user, {}, 'Gym Manager');
 
     await requireAdmin(req, res, next);
 
@@ -77,8 +78,8 @@ describe('Admin Authorization Security Tests (requireAdmin Middleware)', () => {
   });
 
   it('6. Organization Owner role → Allowed according to RBAC policy', async () => {
-    const user = { id: 'usr-5', user_metadata: { role: 'Organization Owner' } };
-    const { req, res, next } = createMockReqRes(user);
+    const user = { id: 'usr-5' };
+    const { req, res, next } = createMockReqRes(user, {}, 'Organization Owner');
 
     await requireAdmin(req, res, next);
 
@@ -87,7 +88,7 @@ describe('Admin Authorization Security Tests (requireAdmin Middleware)', () => {
   });
 
   it('7. Platform Super Admin role → Allowed according to RBAC policy', async () => {
-    const user = { id: 'usr-6', user_metadata: { role: 'Platform Super Admin' } };
+    const user = { id: 'usr-6', app_metadata: { role: 'Platform Super Admin' } };
     const { req, res, next } = createMockReqRes(user);
 
     await requireAdmin(req, res, next);

@@ -6,7 +6,6 @@ import {
   CalendarCheck,
   Dumbbell,
   BarChart3,
-  CreditCard,
   Settings,
   ArrowUpRight,
   Sparkles,
@@ -63,13 +62,6 @@ export const OwnerNav: React.FC = () => {
       label: 'Analytics',
       path: '/owner/analytics',
       icon: <BarChart3 className="w-4 h-4" />,
-      active: true,
-    },
-    {
-      id: 'billing',
-      label: 'Gym Billing',
-      path: '/owner/billing',
-      icon: <CreditCard className="w-4 h-4" />,
       active: true,
     },
     {

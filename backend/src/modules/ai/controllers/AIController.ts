@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { AgentRunner } from '../agents/AgentRunner';
 import { ConversationManager } from '../core/ConversationManager';
 import { StreamManager } from '../core/StreamManager';
+import { getRole } from '@middleware/rbac.middleware';
 import { ValidationError, ForbiddenError, AuthError } from '@errors/AppError';
 
 export class AIController {
@@ -17,7 +18,7 @@ export class AIController {
       const { message, prompt, conversationId, stream } = req.body;
       const userPrompt = message || prompt;
       const userId = (req as any).user.id;
-      const userRole = (req as any).user.role || 'Member';
+      const userRole = getRole(req);
       const orgId = req.organizationContext?.organizationId || '';
       const acceptsEventStream = req.headers.accept?.includes('text/event-stream') || stream === true;
 
@@ -29,48 +30,39 @@ export class AIController {
       let activeConvId = conversationId;
       if (!activeConvId) {
         const createRes = await this.convManager.createConversation(userId, userPrompt.substring(0, 30));
-        if (createRes.isSuccess()) {
-          activeConvId = createRes.value.id;
-        }
-      } else {
-        // Enforce ownership: reject attempts to inject into another user's conversation
-        const ownershipCheck = await this.convManager.getHistory(activeConvId, { userId, organizationId: orgId });
-        if (ownershipCheck.isFailure()) {
-          throw new ForbiddenError('Conversation not found or access denied');
-        }
+        if (createRes.isFailure()) throw createRes.error;
+        activeConvId = createRes.value.id;
       }
 
       // Fetch message history for context
-      const historyRes = await this.convManager.getHistory(activeConvId || '', { userId, organizationId: orgId });
-      const history = historyRes.isSuccess() ? historyRes.value : [];
+      const historyRes = await this.convManager.getHistory(activeConvId, { userId, organizationId: orgId }, { recentContext: true });
+      if (historyRes.isFailure()) throw historyRes.error;
 
       // Append user message
-      await this.convManager.appendMessage(activeConvId || '', 'user', userPrompt);
+      const userWrite = await this.convManager.appendMessage(activeConvId, 'user', userPrompt);
+      if (userWrite.isFailure()) throw userWrite.error;
 
-      if (acceptsEventStream) {
-        this.streamManager.initSSE(res);
-        const agentRes = await this.agentRunner.run(
-          userPrompt,
-          { userId, organizationId: orgId, conversationId: activeConvId || '', userRole },
-          history,
-          res,
-          true
-        );
-        if (agentRes?.message?.content) {
-          await this.convManager.appendMessage(activeConvId || '', 'assistant', agentRes.message.content);
-        }
-        return;
-      }
-
-      // Standard JSON response
+      if (acceptsEventStream) this.streamManager.initSSE(res);
       const response = await this.agentRunner.run(
         userPrompt,
-        { userId, organizationId: orgId, conversationId: activeConvId || '', userRole },
-        history
+        { userId, organizationId: orgId, conversationId: activeConvId, userRole },
+        historyRes.value,
+        acceptsEventStream ? res : undefined,
+        acceptsEventStream,
+        acceptsEventStream,
       );
 
-      // Append assistant message to DB
-      await this.convManager.appendMessage(activeConvId || '', 'assistant', response.message.content);
+      const assistantWrite = await this.convManager.appendMessage(activeConvId, 'assistant', response.message.content);
+      if (assistantWrite.isFailure()) throw assistantWrite.error;
+
+      if (acceptsEventStream) {
+        this.streamManager.sendToken(res, response.message.content);
+        this.streamManager.sendDone(res, {
+          message: response.message.content, conversationId: activeConvId,
+          usage: { promptTokens: response.promptTokens, completionTokens: response.completionTokens, totalTokens: response.totalTokens },
+        });
+        return;
+      }
 
       return res.status(200).json({
         success: true,
@@ -89,7 +81,7 @@ export class AIController {
       });
     } catch (err) {
       if (res.headersSent) {
-        this.streamManager.sendError(res, (err as any).message || 'AI Runtime error');
+        this.streamManager.sendError(res, err);
         return;
       }
       next(err);

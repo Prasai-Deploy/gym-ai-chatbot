@@ -1,13 +1,13 @@
+/** Retained monetization compatibility; active consumer pages do not depend on this module. */
 import { httpClient } from './httpClient';
 
 export interface SubscriptionStatusResponse {
   subscription: {
-    id: string;
-    user_id: string;
     tier: 'free' | 'pro' | 'elite';
     interval: 'monthly' | 'yearly';
     status: string;
-    current_period_end: string;
+    trial_started_at?: string | null;
+    current_period_end: string | null;
     cancel_at_period_end: boolean;
   };
   limits: {
@@ -30,7 +30,7 @@ export interface InvoiceItem {
 export interface RazorpayCheckoutData {
   provider: 'razorpay';
   subscriptionId: string;
-  orderId?: string;
+  checkoutId: string;
   keyId: string;
   amount: number;
   currency: string;
@@ -42,22 +42,18 @@ export const billingApi = {
     return res.data;
   },
 
-  createCheckout: async (tier: 'free' | 'pro' | 'elite', interval: 'monthly' | 'yearly' = 'monthly'): Promise<{ url: string; sessionId: string }> => {
-    const res = await httpClient.post<any>('/billing/checkout', { tier, interval });
-    return res.data;
-  },
-
   createRazorpayCheckout: async (interval: 'monthly' | 'yearly' = 'monthly', tier: string = 'pro'): Promise<RazorpayCheckoutData> => {
     const res = await httpClient.post<any>('/billing/razorpay/checkout', { tier, interval });
     return res.data;
   },
 
-  verifyRazorpayPayment: async (payload: { razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string; tier?: string; interval?: string }): Promise<any> => {
-    const res = await httpClient.post<any>('/billing/razorpay/verify', {
-      ...payload,
-      tier: payload.tier || 'pro',
-      interval: payload.interval || 'monthly',
-    });
+  verifyRazorpayPayment: async (payload: {
+    checkout_id: string;
+    razorpay_payment_id: string;
+    razorpay_subscription_id: string;
+    razorpay_signature: string;
+  }): Promise<{ verified: true }> => {
+    const res = await httpClient.post<any>('/billing/razorpay/verify', payload);
     return res.data;
   },
 

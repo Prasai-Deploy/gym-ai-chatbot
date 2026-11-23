@@ -257,7 +257,7 @@ vi.mock('../../src/database/supabase', () => {
     }),
   };
 
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('Phase 8K: Final Security, Integration & E2E Verification', () => {

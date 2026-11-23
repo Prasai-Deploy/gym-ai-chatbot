@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
-import { authApi } from '../api/authApi';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface User {
   id: string;
@@ -26,6 +26,8 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
+  const sessionUserId = React.useRef<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,7 +39,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: sbUser.email || '',
       name: sbUser.user_metadata?.full_name || sbUser.user_metadata?.name || 'User',
       avatar: sbUser.user_metadata?.avatar_url || '',
-      role: sbUser.user_metadata?.role || sbUser.app_metadata?.role || (sbUser.email === 'demo@sweatfix.com' ? 'Demo User' : 'Member'),
+      // Display trusted Auth app metadata only; backend membership/RBAC still authorizes operations.
+      role: sbUser.app_metadata?.role || (sbUser.email === 'demo@sweatfix.com' ? 'Demo User' : 'Member'),
     };
   };
 
@@ -54,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const mappedUser = mapSupabaseUser(session.user);
+      sessionUserId.current = session.user.id;
       setUser(mappedUser);
       return mappedUser;
     } catch (error) {
@@ -69,29 +73,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     rehydrate();
 
     try {
-      const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'SIGNED_IN' && session) {
-          try {
-            const { data: adminData } = await supabase
-              .from('admins')
-              .select('role')
-              .eq('email', session.user.email)
-              .single();
-
-            if (adminData) {
-              window.location.replace('/admin');
-            } else {
-              setUser(mapSupabaseUser(session.user));
-              if (window.location.pathname.startsWith('/admin')) {
-                window.location.replace('/dashboard');
-              }
-            }
-          } catch (err) {
-            console.error('Error checking admin status:', err);
-          }
-        } else if (!session) {
-          setUser((prev) => (prev?.email === 'demo@sweatfix.com' ? prev : null));
-        }
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        const nextId = session?.user.id ?? null;
+        if (sessionUserId.current !== nextId) queryClient.clear();
+        sessionUserId.current = nextId;
+        setUser(mapSupabaseUser(session?.user));
+        if (event === 'PASSWORD_RECOVERY') window.location.replace('/login?recovery=1');
       });
 
       return () => {
@@ -100,12 +87,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.error('Error in onAuthStateChange:', err);
     }
-  }, [rehydrate]);
+  }, [rehydrate, queryClient]);
 
   const logout = async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    queryClient.clear();
     setUser(null);
-    window.location.href = '/auth/logout'; // Clear backend session too for demo users and redirect to root
+    window.location.href = '/login';
   };
 
   return (

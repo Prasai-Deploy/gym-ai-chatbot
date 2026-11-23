@@ -114,7 +114,8 @@ describe('Phase 6E TRINETRA End-to-End Release Gate Verification Suite', () => {
           organizationId: org1,
         },
         userB,
-        org1
+        org1,
+        'trinetra'
       );
 
       const userAMemories = await retriever.getRelevantMemories(userA, org1, 'trinetra');
@@ -171,7 +172,8 @@ describe('Phase 6E TRINETRA End-to-End Release Gate Verification Suite', () => {
           organizationId: org1,
         },
         userA,
-        org1
+        org1,
+        'trinetra'
       );
 
       // Supersede with new preference: morning
@@ -186,7 +188,8 @@ describe('Phase 6E TRINETRA End-to-End Release Gate Verification Suite', () => {
           organizationId: org1,
         },
         userA,
-        org1
+        org1,
+        'trinetra'
       );
 
       expect(updateRes.isSuccess()).toBe(true);
@@ -219,15 +222,16 @@ describe('Phase 6E TRINETRA End-to-End Release Gate Verification Suite', () => {
       const mockRes: any = {
         write: vi.fn(),
         end: vi.fn(),
+        getHeader: vi.fn(),
       };
 
       streamMgr.sendToken(mockRes, 'Hello');
       expect(mockRes.write).toHaveBeenCalledWith('event: token\ndata: {"token":"Hello"}\n\n');
 
-      streamMgr.sendError(mockRes, 'Error message', 'ERROR_CODE');
+      streamMgr.sendError(mockRes, new AppError('Internal fixture details', 500), 'ERROR_CODE');
       expect(mockRes.write).toHaveBeenNthCalledWith(
         2,
-        'event: error\ndata: {"message":"Error message","category":"ERROR_CODE"}\n\n'
+        'event: error\ndata: {"message":"An unexpected error occurred.","category":"ERROR_CODE","code":"APP_ERROR","status":500}\n\n'
       );
     });
   });

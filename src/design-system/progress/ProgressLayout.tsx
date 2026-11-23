@@ -6,6 +6,7 @@ import { ProgressTrinityCard } from './ProgressTrinityCard';
 import { SecondaryProgressDetails } from './SecondaryProgressDetails';
 import { useProgressData } from '../../hooks/useStrivaApi';
 import { cn } from '../tokens';
+import { consumerErrorMessage } from '../../utils/consumerErrors';
 
 export interface ProgressLayoutProps {
   userName?: string;
@@ -19,7 +20,13 @@ export const ProgressLayout: React.FC<ProgressLayoutProps> = React.memo(({
   className,
 }) => {
   const navigate = useNavigate();
-  const { data: progressData, isLoading, isError } = useProgressData();
+  const { data: progressData, isLoading, isError, error, refetch } = useProgressData();
+
+  if (isLoading) return <p role="status" className="p-6 text-slate-400">Loading progress...</p>;
+  if (isError) return <div role="alert" className="p-6 text-red-300">
+    <p>{consumerErrorMessage(error, 'Unable to load workout history.')}</p>
+    <button type="button" className="mt-3 min-h-[44px] underline" onClick={() => void refetch()}>Retry</button>
+  </div>;
 
   const workoutCount = progressData?.workout_count || 0;
   const lifetimeVolume = progressData?.lifetime_volume_kg || 0;
@@ -63,7 +70,7 @@ export const ProgressLayout: React.FC<ProgressLayoutProps> = React.memo(({
       {/* 3. Longitudinal Volume & Overload Trend Chart */}
       <ProgressTrend
         hasHistory={hasHistory}
-        trendPoints={hasHistory ? [lifetimeVolume] : []}
+        series={progressData?.weekly_series || []}
       />
 
       {/* 4. TRINETRA AI Progress Coach Consultation */}

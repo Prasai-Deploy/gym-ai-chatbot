@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { consumeAuthReturn } from '../lib/authReturn';
 
 export function AuthCallback() {
   const navigate = useNavigate();
@@ -9,6 +10,18 @@ export function AuthCallback() {
 
   useEffect(() => {
     let isMounted = true;
+    let authSubscription: { unsubscribe(): void } | undefined;
+    let timeout: number | undefined;
+    let restoring = false;
+
+    const restore = async () => {
+      if (!isMounted || restoring) return;
+      restoring = true;
+      window.clearTimeout(timeout);
+      authSubscription?.unsubscribe();
+      const user = await rehydrate();
+      if (isMounted) navigate(user ? (new URLSearchParams(window.location.search).get('flow') === 'recovery' ? '/login?recovery=1' : consumeAuthReturn()) : '/login', { replace: true });
+    };
 
     const handleCallback = async () => {
       try {
@@ -21,23 +34,14 @@ export function AuthCallback() {
         }
         
         if (session) {
-          await rehydrate();
-          if (isMounted) navigate('/v3/dashboard', { replace: true });
-        } else {
-          // Listen for session exchange from hash fragment
-          const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-            if (session && isMounted) {
-              await rehydrate();
-              navigate('/v3/dashboard', { replace: true });
-              subscription.unsubscribe();
-            }
+          await restore();
+        } else if (isMounted) {
+          const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+            if (nextSession) window.setTimeout(() => void restore(), 0);
           });
-
-          // Timeout fallback in case hash is invalid or rejected
-          setTimeout(() => {
-            if (isMounted) {
-              navigate('/login', { replace: true });
-            }
+          authSubscription = data.subscription;
+          timeout = window.setTimeout(() => {
+            if (isMounted && !restoring) navigate('/login', { replace: true });
           }, 4000);
         }
       } catch (err) {
@@ -50,6 +54,8 @@ export function AuthCallback() {
 
     return () => {
       isMounted = false;
+      window.clearTimeout(timeout);
+      authSubscription?.unsubscribe();
     };
   }, [navigate, rehydrate]);
 

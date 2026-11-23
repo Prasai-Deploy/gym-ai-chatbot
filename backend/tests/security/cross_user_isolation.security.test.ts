@@ -80,8 +80,13 @@ vi.mock('../../src/database/supabase', () => {
                 user_id: filterUserId || 'usr-member-a',
                 tier: 'pro',
                 interval: 'monthly',
+                provider: 'razorpay',
+                razorpay_state: 'active',
+                razorpay_subscription_id: 'sub_VerifiedFixture',
+                razorpay_payment_id: 'pay_VerifiedFixture',
+                verified_paid_at: new Date(Date.now() - 1000).toISOString(),
                 status: 'active',
-                current_period_start: new Date().toISOString(),
+                current_period_start: new Date(Date.now() - 1000).toISOString(),
                 current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
                 cancel_at_period_end: false,
               },
@@ -122,10 +127,12 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
-describe('STRIVA V2 — Cross-User & Tenant Data Isolation Security', () => {
+describe.each(['subscription', 'mvp_free'])('STRIVA V2 — Cross-User & Tenant Data Isolation Security (%s)', (mode) => {
+  beforeEach(() => vi.stubEnv('STRIVA_PRODUCT_MODE', mode));
   describe('Workout Session Cross-User Security', () => {
     it('prevents Member B from viewing Member A workout session (403 Forbidden)', async () => {
       const res = await request(app)
@@ -178,13 +185,14 @@ describe('STRIVA V2 — Cross-User & Tenant Data Isolation Security', () => {
       expect(res.body.success).toBe(false);
     });
 
-    it('prevents Member B from completing Member A exercise set (403 Forbidden)', async () => {
+    it('pauses legacy exercise set edits before accessing the set', async () => {
       const res = await request(app)
         .patch('/api/v1/workouts/sets/set-a-1')
         .set('Authorization', 'Bearer token-member-b')
         .send({ reps: 8, weight_kg: 80 });
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('WORKOUT_SET_UPDATE_UNAVAILABLE');
       expect(res.body.success).toBe(false);
     });
   });

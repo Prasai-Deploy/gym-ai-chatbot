@@ -12,27 +12,20 @@ export class MemoryRetriever {
   public async getRelevantMemories(
     userId: string,
     organizationId: string,
-    agentId: string = 'trinetra',
+    agentId: string,
     promptText?: string
   ): Promise<StructuredMemoryRecord[]> {
-    if (!userId) {
+    if (!userId?.trim() || !organizationId?.trim() || !agentId?.trim()) {
       return [];
     }
 
     try {
-      let query = this.supabase
+      const { data, error } = await this.supabase
         .from('ai_agent_memories')
         .select('*')
-        .eq('user_id', userId);
-
-      if (organizationId) {
-        query = query.eq('organization_id', organizationId);
-      }
-      if (agentId) {
-        query = query.eq('agent_id', agentId);
-      }
-
-      const { data, error } = await query;
+        .eq('user_id', userId)
+        .eq('organization_id', organizationId)
+        .eq('agent_id', agentId);
 
       if (error) {
         logger.warn({ err: error.message, userId, organizationId }, '[MemoryRetriever] Failed to query memories');

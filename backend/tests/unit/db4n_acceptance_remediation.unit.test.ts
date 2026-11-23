@@ -383,6 +383,10 @@ describe('DB-4N: Final Integration Acceptance Remediation Suite', () => {
       let insertedPayload: any = null;
 
       const mockSupabase = {
+        rpc: vi.fn(async (_name, payload) => {
+          insertedPayload = { session_id: payload.p_session_id, exercise_id: payload.p_exercise_id, weight_kg: payload.p_weight_kg, reps: payload.p_reps };
+          return { data: { id: 'set-101', ...insertedPayload }, error: null };
+        }),
         from: vi.fn().mockImplementation((table: string) => {
           if (table === 'exercise_sets') {
             return {

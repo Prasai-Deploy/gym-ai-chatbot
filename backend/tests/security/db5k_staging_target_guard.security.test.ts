@@ -2,16 +2,18 @@ import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
-  validateStagingDatabaseUrl,
-  EXPECTED_STAGING_HOST,
-  EXPECTED_STAGING_PROJECT_REF,
+  validateStagingDatabaseUrl as assertTarget,
   migrations,
   MIGRATION_ADVISORY_LOCK_KEY
 } from '../../scripts/apply_staging_migrations.js';
 
 describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () => {
-  const VALID_STAGING_URL = 'postgresql://postgres:super_secret_pw@db.ymrblyiwohvxptiqjfsi.supabase.co:5432/postgres';
-  const VALID_STAGING_URL_ALT_SCHEME = 'postgres://postgres:super_secret_pw@db.ymrblyiwohvxptiqjfsi.supabase.co:5432/postgres';
+  const EXPECTED_STAGING_PROJECT_REF = 'abcdefghijklmnopqrst';
+  const EXPECTED_STAGING_HOST = `db.${EXPECTED_STAGING_PROJECT_REF}.supabase.co`;
+  const validateStagingDatabaseUrl = (url?: string) => assertTarget(url, EXPECTED_STAGING_PROJECT_REF);
+
+  const VALID_STAGING_URL = 'postgresql://postgres:super_secret_pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
+  const VALID_STAGING_URL_ALT_SCHEME = 'postgres://postgres:super_secret_pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
 
   // --------------------------------------------------------------------------
   // PART 1: VALID STAGING HOST ACCEPTANCE
@@ -32,10 +34,15 @@ describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () 
       expect(result.projectRef).toBe(EXPECTED_STAGING_PROJECT_REF);
     });
 
-    it('TEST 3: Returns exact project reference ymrblyiwohvxptiqjfsi and expected host', () => {
+    it('rejects an absent or invalid allowlisted project reference before connection', () => {
+      expect(() => assertTarget(VALID_STAGING_URL, '')).toThrow(/STRIVA_STAGING_PROJECT_REF/);
+      expect(() => assertTarget(VALID_STAGING_URL, 'invalid')).toThrow(/STRIVA_STAGING_PROJECT_REF/);
+    });
+
+    it('TEST 3: Returns exact project reference abcdefghijklmnopqrst and expected host', () => {
       const result = validateStagingDatabaseUrl(VALID_STAGING_URL);
-      expect(result.projectRef).toBe('ymrblyiwohvxptiqjfsi');
-      expect(result.host).toBe('db.ymrblyiwohvxptiqjfsi.supabase.co');
+      expect(result.projectRef).toBe('abcdefghijklmnopqrst');
+      expect(result.host).toBe('db.abcdefghijklmnopqrst.supabase.co');
     });
   });
 
@@ -65,9 +72,9 @@ describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () 
     });
 
     it('TEST 6: Rejects alternate Supabase project references', () => {
-      const otherSupabaseUrl = 'postgresql://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
+      const otherSupabaseUrl = 'postgresql://postgres:pw@db.qrstabcdefghijklmnop.supabase.co:5432/postgres';
       expect(() => validateStagingDatabaseUrl(otherSupabaseUrl)).toThrowError(
-        /Unauthorized database host "db\.abcdefghijklmnopqrst\.supabase\.co"/
+        /Unauthorized database host "db\.qrstabcdefghijklmnop\.supabase\.co"/
       );
     });
   });
@@ -101,10 +108,10 @@ describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () 
     });
 
     it('TEST 9: Rejects non-postgres protocols (http, https, mysql, mongodb)', () => {
-      expect(() => validateStagingDatabaseUrl('http://db.ymrblyiwohvxptiqjfsi.supabase.co:5432/postgres')).toThrowError(
+      expect(() => validateStagingDatabaseUrl('http://db.abcdefghijklmnopqrst.supabase.co:5432/postgres')).toThrowError(
         /Unauthorized protocol "http:"/
       );
-      expect(() => validateStagingDatabaseUrl('mysql://root:pw@db.ymrblyiwohvxptiqjfsi.supabase.co:3306/db')).toThrowError(
+      expect(() => validateStagingDatabaseUrl('mysql://root:pw@db.abcdefghijklmnopqrst.supabase.co:3306/db')).toThrowError(
         /Unauthorized protocol "mysql:"/
       );
     });
@@ -115,16 +122,21 @@ describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () 
   // --------------------------------------------------------------------------
   describe('Part 4: Hostname Lookalike & Substring Evasion Defense', () => {
     it('TEST 10: Rejects domain suffix attack (e.g. host.attacker.com)', () => {
-      const suffixAttack = 'postgresql://postgres:pw@db.ymrblyiwohvxptiqjfsi.supabase.co.attacker.com:5432/postgres';
+      const suffixAttack = 'postgresql://postgres:pw@db.abcdefghijklmnopqrst.supabase.co.attacker.com:5432/postgres';
       expect(() => validateStagingDatabaseUrl(suffixAttack)).toThrowError(
-        /Unauthorized database host "db\.ymrblyiwohvxptiqjfsi\.supabase\.co\.attacker\.com"/
+        /Unauthorized database host "db\.abcdefghijklmnopqrst\.supabase\.co\.attacker\.com"/
       );
     });
 
+    it('rejects query parameters that could override host or TLS options', () => {
+      expect(() => validateStagingDatabaseUrl(`${VALID_STAGING_URL}?host=other.example&sslmode=disable`))
+        .toThrow(/query parameters and fragments are forbidden/);
+    });
+
     it('TEST 11: Rejects subdomain lookalike attack (e.g. evil-db...)', () => {
-      const prefixAttack = 'postgresql://postgres:pw@evil-db.ymrblyiwohvxptiqjfsi.supabase.co:5432/postgres';
+      const prefixAttack = 'postgresql://postgres:pw@evil-db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
       expect(() => validateStagingDatabaseUrl(prefixAttack)).toThrowError(
-        /Unauthorized database host "evil-db\.ymrblyiwohvxptiqjfsi\.supabase\.co"/
+        /Unauthorized database host "evil-db\.abcdefghijklmnopqrst\.supabase\.co"/
       );
     });
 
@@ -136,7 +148,7 @@ describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () 
     });
 
     it('TEST 13: Rejects project reference embedded in username or database path of a different host', () => {
-      const userEvasion = 'postgresql://ymrblyiwohvxptiqjfsi:pw@db.evilhost.com:5432/ymrblyiwohvxptiqjfsi';
+      const userEvasion = 'postgresql://abcdefghijklmnopqrst:pw@db.evilhost.com:5432/abcdefghijklmnopqrst';
       expect(() => validateStagingDatabaseUrl(userEvasion)).toThrowError(
         /Unauthorized database host "db\.evilhost\.com"/
       );
@@ -157,6 +169,8 @@ describe('STRIVA V2 — DB-5K: Staging Migration Runner Target Guard Suite', () 
 
       expect(guardCallIndex).toBeGreaterThan(0);
       expect(poolCreationIndex).toBeGreaterThan(guardCallIndex);
+      expect(runnerContent).toContain('productionRef === targetInfo.projectRef');
+      expect(runnerContent).toContain('ssl: { rejectUnauthorized: true }');
       expect(poolConnectIndex).toBeGreaterThan(poolCreationIndex);
     });
 

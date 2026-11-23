@@ -6,7 +6,7 @@ import { BillingService } from '../../src/modules/billing/services/BillingServic
 import { RazorpayProvider } from '../../src/modules/billing/providers/RazorpayProvider';
 import { SubscriptionRepository } from '../../src/modules/billing/repositories/SubscriptionRepository';
 import { EntitlementService } from '../../src/modules/billing/services/EntitlementService';
-import { ok, fail } from '../../src/shared/core/Result';
+import { ok } from '../../src/shared/core/Result';
 import { Subscription } from '../../src/modules/billing/domain/BillingSchemas';
 
 // ---------------------------------------------------------------------------
@@ -45,7 +45,7 @@ vi.mock('../../src/database/supabase', () => {
                 tier: 'pro',
                 interval: 'monthly',
                 status: 'trialing',
-                current_period_start: new Date().toISOString(),
+                current_period_start: new Date(Date.now() - 1000).toISOString(),
                 current_period_end: new Date(Date.now() + 10 * 86400000).toISOString(),
                 trial_started_at: new Date().toISOString(),
                 trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
@@ -65,7 +65,7 @@ vi.mock('../../src/database/supabase', () => {
                 tier: 'pro',
                 interval: 'monthly',
                 status: 'trialing',
-                current_period_start: new Date().toISOString(),
+                current_period_start: new Date(Date.now() - 1000).toISOString(),
                 current_period_end: new Date(Date.now() + 10 * 86400000).toISOString(),
                 trial_started_at: new Date().toISOString(),
                 trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
@@ -84,6 +84,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -100,16 +101,10 @@ describe('STRIVA V2 — Phase 7.5D Razorpay & Subscription Hardening Suite', () 
   beforeEach(() => {
     provider = new RazorpayProvider(testKeyId, testKeySecret, testWebhookSecret);
     mockRepo = {
-      getByUserId: vi.fn(),
+      findCheckout: vi.fn(),
+      beginEvent: vi.fn(),
       findSubscriptionByUserId: vi.fn(),
-      findSubscriptionByRazorpaySubId: vi.fn(),
-      upsertSubscription: vi.fn(),
-      createInvoice: vi.fn(),
       getInvoices: vi.fn().mockResolvedValue(ok([])),
-      recordPaymentEvent: vi.fn(),
-      isPaymentEventProcessed: vi.fn(),
-      checkAndUpdateFeatureUsage: vi.fn(),
-      getAdminRevenueMetrics: vi.fn(),
     };
     entitlementService = new EntitlementService(mockRepo);
     service = new BillingService(mockRepo, provider, entitlementService);
@@ -161,26 +156,27 @@ describe('STRIVA V2 — Phase 7.5D Razorpay & Subscription Hardening Suite', () 
     const rawBody = JSON.stringify({ event: 'payment.captured' });
 
     // Missing signature
-    const resMissing = await service.handleRazorpayWebhook(rawBody, '', { event: 'payment.captured' });
+    const resMissing = await service.handleRazorpayWebhook(rawBody, '', 'event_fixture01');
     expect(resMissing.isFailure()).toBe(true);
-    expect(resMissing.error.message).toContain('Missing Razorpay webhook signature');
+    expect(resMissing.error.message).toContain('Invalid Razorpay webhook signature');
 
     // Invalid signature
-    const resInvalid = await service.handleRazorpayWebhook(rawBody, 'invalid_sig', { event: 'payment.captured' });
+    const resInvalid = await service.handleRazorpayWebhook(rawBody, 'invalid_sig', 'event_fixture01');
     expect(resInvalid.isFailure()).toBe(true);
     expect(resInvalid.error.message).toContain('Invalid Razorpay webhook signature');
   });
 
   it('TEST 5: Webhook signature verification fails closed if webhook secret is not configured on server', async () => {
     const providerWithoutSecret = new RazorpayProvider(testKeyId, testKeySecret, '');
+    vi.spyOn(providerWithoutSecret, 'getWebhookSecret').mockReturnValue('');
     const serviceWithoutSecret = new BillingService(mockRepo, providerWithoutSecret);
 
     const rawBody = JSON.stringify({ event: 'payment.captured' });
     const sig = computeHmac(rawBody, 'some_secret');
 
-    const res = await serviceWithoutSecret.handleRazorpayWebhook(rawBody, sig, { event: 'payment.captured' });
+    const res = await serviceWithoutSecret.handleRazorpayWebhook(rawBody, sig, 'event_fixture01');
     expect(res.isFailure()).toBe(true);
-    expect(res.error.message).toContain('Invalid Razorpay webhook signature');
+    expect(res.error.message).toContain('Razorpay webhook is unconfigured');
   });
 
   it('TEST 6: Webhook rejects request when raw body is tampered with', async () => {
@@ -189,7 +185,7 @@ describe('STRIVA V2 — Phase 7.5D Razorpay & Subscription Hardening Suite', () 
 
     const tamperedBody = JSON.stringify({ event: 'payment.captured', amount: 0 });
 
-    const res = await service.handleRazorpayWebhook(tamperedBody, signature, { event: 'payment.captured', amount: 0 });
+    const res = await service.handleRazorpayWebhook(tamperedBody, signature, 'event_fixture01');
     expect(res.isFailure()).toBe(true);
     expect(res.error.message).toContain('Invalid Razorpay webhook signature');
   });
@@ -198,218 +194,27 @@ describe('STRIVA V2 — Phase 7.5D Razorpay & Subscription Hardening Suite', () 
     const rawBody = JSON.stringify({ some_random_field: 123 });
     const signature = computeHmac(rawBody, testWebhookSecret);
 
-    const res = await service.handleRazorpayWebhook(rawBody, signature, { some_random_field: 123 });
+    const res = await service.handleRazorpayWebhook(rawBody, signature, 'event_fixture01');
     expect(res.isFailure()).toBe(true);
     expect(res.error.message).toContain('Malformed Razorpay webhook payload');
   });
 
-  it('TEST 8: Webhook enforces idempotency — duplicate event does not mutate billing state twice', async () => {
-    const payload = {
-      event: 'subscription.charged',
-      event_id: 'evt_test_unique_123',
-      payload: {
-        subscription: {
-          entity: {
-            id: 'sub_test_123',
-            notes: { user_id: 'usr-member-100', tier: 'pro', interval: 'monthly' },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const signature = computeHmac(rawBody, testWebhookSecret);
-
-    // Mock recordPaymentEvent returns false on second execution (idempotency hit)
-    mockRepo.recordPaymentEvent.mockResolvedValueOnce(ok(true));
-    mockRepo.upsertSubscription.mockResolvedValue(ok({ id: 'sub-100' } as Subscription));
-    mockRepo.createInvoice.mockResolvedValue(ok({ id: 'inv-1' }));
-
-    // 1st execution succeeds
-    const res1 = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res1.isSuccess()).toBe(true);
-    expect(res1.value.processed).toBe(true);
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledTimes(1);
-
-    // 2nd execution returns idempotency duplicate
-    mockRepo.recordPaymentEvent.mockResolvedValueOnce(ok(false));
-    const res2 = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res2.isSuccess()).toBe(true);
-    expect(res2.value.processed).toBe(false);
-    expect(res2.value.reason).toBe('IDEMPOTENT_DUPLICATE');
-    // Ensure upsertSubscription was NOT called a second time
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledTimes(1);
-  });
-
-  it('TEST 9: Webhook subscription.charged synchronizes active subscription and creates invoice', async () => {
-    const payload = {
-      event: 'subscription.charged',
-      event_id: 'evt_charge_999',
-      payload: {
-        subscription: {
-          entity: {
-            id: 'sub_rzp_live_999',
-            customer_id: 'cust_rzp_999',
-            current_start: 1700000000,
-            current_end: 1702592000,
-            notes: { user_id: 'usr-member-100', tier: 'elite', interval: 'yearly' },
-          },
-        },
-        payment: {
-          entity: {
-            id: 'pay_rzp_live_999',
-            amount: 3999000, // in paise
-            currency: 'INR',
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const signature = computeHmac(rawBody, testWebhookSecret);
-
-    mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-    mockRepo.upsertSubscription.mockResolvedValue(ok({ id: 'sub-100' } as Subscription));
-    mockRepo.createInvoice.mockResolvedValue(ok({ id: 'inv-100' }));
-
-    const res = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.processed).toBe(true);
-
-    // Verify subscription upsert
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledWith('usr-member-100', expect.objectContaining({
-      tier: 'elite',
-      interval: 'yearly',
-      status: 'active',
-      provider: 'razorpay',
-      razorpay_subscription_id: 'sub_rzp_live_999',
-      razorpay_payment_id: 'pay_rzp_live_999',
-    }));
-
-    // Verify invoice created with amount converted from paise
-    expect(mockRepo.createInvoice).toHaveBeenCalledWith(expect.objectContaining({
-      user_id: 'usr-member-100',
-      stripe_invoice_id: 'pay_rzp_live_999',
-      amount_paid: 39990,
-      currency: 'inr',
-      status: 'paid',
-    }));
-  });
-
-  it('TEST 10: Webhook payment.failed sets subscription to past_due', async () => {
-    const payload = {
-      event: 'payment.failed',
-      event_id: 'evt_fail_111',
-      payload: {
-        payment: {
-          entity: {
-            id: 'pay_failed_111',
-            notes: { user_id: 'usr-member-100' },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const signature = computeHmac(rawBody, testWebhookSecret);
-
-    mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-    mockRepo.upsertSubscription.mockResolvedValue(ok({ id: 'sub-100' } as Subscription));
-
-    const res = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.processed).toBe(true);
-
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledWith('usr-member-100', expect.objectContaining({
-      status: 'past_due',
-    }));
-  });
-
-  it('TEST 11: Webhook subscription.cancelled sets canceled status and records timestamp without terminating paid cycle prematurely', async () => {
-    const payload = {
-      event: 'subscription.cancelled',
-      event_id: 'evt_cancel_222',
-      payload: {
-        subscription: {
-          entity: {
-            id: 'sub_rzp_cancel_222',
-            notes: { user_id: 'usr-member-100' },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const signature = computeHmac(rawBody, testWebhookSecret);
-
-    mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-    mockRepo.upsertSubscription.mockResolvedValue(ok({ id: 'sub-100' } as Subscription));
-
-    const res = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.processed).toBe(true);
-
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledWith('usr-member-100', expect.objectContaining({
-      status: 'canceled',
-      cancel_at_period_end: true,
-      canceled_at: expect.any(String),
-    }));
-  });
-
-  it('TEST 12: Webhook subscription.halted marks subscription as past_due', async () => {
-    const payload = {
-      event: 'subscription.halted',
-      event_id: 'evt_halt_333',
-      payload: {
-        subscription: {
-          entity: {
-            id: 'sub_rzp_halt_333',
-            notes: { user_id: 'usr-member-100' },
-          },
-        },
-      },
-    };
-    const rawBody = JSON.stringify(payload);
-    const signature = computeHmac(rawBody, testWebhookSecret);
-
-    mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-    mockRepo.upsertSubscription.mockResolvedValue(ok({ id: 'sub-100' } as Subscription));
-
-    const res = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.processed).toBe(true);
-
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledWith('usr-member-100', expect.objectContaining({
-      status: 'past_due',
-    }));
-  });
-
-  it('TEST 13: Webhook unhandled event safely acknowledges without mutating subscription', async () => {
-    const payload = {
-      event: 'refund.created',
-      event_id: 'evt_refund_444',
-      payload: {},
-    };
-    const rawBody = JSON.stringify(payload);
-    const signature = computeHmac(rawBody, testWebhookSecret);
-
-    mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-
-    const res = await service.handleRazorpayWebhook(rawBody, signature, payload);
-    expect(res.isSuccess()).toBe(true);
-    expect(res.value.processed).toBe(false);
-    expect(mockRepo.upsertSubscription).not.toHaveBeenCalled();
-  });
-
   // =========================================================================
-  // 4. RAZORPAY CHECKOUT & VERIFY HARDENING
+  // Phase 15B covers durable webhook transitions through the mounted routes and PostgreSQL.
   // =========================================================================
-  it('TEST 14: POST /api/v1/billing/razorpay/checkout rejects tier=free', async () => {
+  it('TEST 14: the checkout service rejects mandate setup for the free tier', async () => {
     const res = await service.createRazorpayCheckout('usr-member-100', 'free' as any, 'monthly');
     expect(res.isFailure()).toBe(true);
-    expect(res.error.message).toContain('Checkout is only available for paid subscription tiers');
+    expect(res.error).toMatchObject({ code: 'BILLING_RETIRED', statusCode: 410 });
   });
 
   it('TEST 15: POST /api/v1/billing/razorpay/verify requires valid cryptographic signature', async () => {
     const paymentId = 'pay_test_555';
     const subId = 'sub_test_555';
     const invalidSignature = 'invalid_signature_hex';
+    mockRepo.findCheckout.mockResolvedValue({
+      tier: 'pro', interval: 'monthly', mode: 'test', provider_subscription_id: subId,
+    });
 
     const res = await service.verifyRazorpayPayment('usr-member-100', {
       razorpay_payment_id: paymentId,
@@ -421,37 +226,7 @@ describe('STRIVA V2 — Phase 7.5D Razorpay & Subscription Hardening Suite', () 
 
     expect(res.isFailure()).toBe(true);
     expect(res.error.message).toContain('Invalid Razorpay payment signature');
-    expect(mockRepo.upsertSubscription).not.toHaveBeenCalled();
-  });
-
-  it('TEST 16: POST /api/v1/billing/razorpay/verify computes period dates server-side upon valid signature', async () => {
-    const paymentId = 'pay_test_777';
-    const subId = 'sub_test_777';
-    const validSignature = computeHmac(`${paymentId}|${subId}`, testKeySecret);
-
-    mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-    mockRepo.upsertSubscription.mockResolvedValue(ok({ id: 'sub-777' } as Subscription));
-    mockRepo.createInvoice.mockResolvedValue(ok({ id: 'inv-777' }));
-
-    const res = await service.verifyRazorpayPayment('usr-member-100', {
-      razorpay_payment_id: paymentId,
-      razorpay_subscription_id: subId,
-      razorpay_signature: validSignature,
-      tier: 'pro',
-      interval: 'monthly',
-    });
-
-    expect(res.isSuccess()).toBe(true);
-    expect(mockRepo.upsertSubscription).toHaveBeenCalledWith('usr-member-100', expect.objectContaining({
-      tier: 'pro',
-      interval: 'monthly',
-      status: 'active',
-      provider: 'razorpay',
-      razorpay_subscription_id: subId,
-      razorpay_payment_id: paymentId,
-      current_period_start: expect.any(String),
-      current_period_end: expect.any(String),
-    }));
+    expect(mockRepo.beginEvent).not.toHaveBeenCalled();
   });
 
   // =========================================================================
@@ -465,7 +240,11 @@ describe('STRIVA V2 — Phase 7.5D Razorpay & Subscription Hardening Suite', () 
       interval: 'monthly',
       status: 'active',
       provider: 'razorpay',
-      current_period_start: new Date().toISOString(),
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
+      current_period_start: new Date(Date.now() - 1000).toISOString(),
       current_period_end: new Date(Date.now() + 20 * 86400000).toISOString(),
       cancel_at_period_end: false,
       canceled_at: null,

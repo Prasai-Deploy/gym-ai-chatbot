@@ -29,6 +29,8 @@ vi.mock('../../src/database/supabase', () => {
 
       const builder: any = {
         select: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
+        or: vi.fn().mockReturnThis(),
         insert: vi.fn().mockReturnThis(),
         update: vi.fn().mockReturnThis(),
         upsert: vi.fn().mockReturnThis(),
@@ -62,9 +64,14 @@ vi.mock('../../src/database/supabase', () => {
               data: {
                 id: 'sub-pro-1',
                 user_id: filterUserId || 'usr-member-a',
+                provider: 'razorpay',
+                razorpay_state: 'active',
+                razorpay_subscription_id: 'sub_VerifiedFixture',
+                razorpay_payment_id: 'pay_VerifiedFixture',
+                verified_paid_at: new Date(Date.now() - 1000).toISOString(),
                 status: 'active',
                 tier: 'pro',
-                current_period_start: new Date().toISOString(),
+                current_period_start: new Date(Date.now() - 1000).toISOString(),
                 current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
               },
               error: null,
@@ -99,7 +106,7 @@ vi.mock('../../src/database/supabase', () => {
       return builder;
     }),
   };
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('STRIVA V2 — Chatbot & API Security & Remediation Verification Suite', () => {
@@ -126,7 +133,7 @@ describe('STRIVA V2 — Chatbot & API Security & Remediation Verification Suite'
       expect(res.body.data.length).toBe(2);
     });
 
-    it('blocks Member B from sending chat message to Member A conversation (403 Forbidden)', async () => {
+    it('blocks Member B from sending chat message to Member A conversation (404 Scoped)', async () => {
       const res = await request(app)
         .post('/api/v1/ai/chat')
         .set('Authorization', 'Bearer token-member-b')
@@ -135,7 +142,7 @@ describe('STRIVA V2 — Chatbot & API Security & Remediation Verification Suite'
           conversationId: 'conv-user-a'
         });
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
       expect(res.body.success).toBe(false);
       expect(res.body.error?.message).toContain('Conversation not found or access denied');
     });
@@ -205,6 +212,7 @@ describe('STRIVA V2 — Chatbot & API Security & Remediation Verification Suite'
       (runner as any).toolExecutor = {
         executeToolCall: vi.fn().mockResolvedValue({
           isSuccess: () => true,
+          isFailure: () => false,
           value: { weightKg: 75, workout: 'Leg Day' },
         }),
       };

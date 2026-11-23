@@ -230,22 +230,22 @@ vi.mock('../../src/database/supabase', () => {
           if (table === 'organization_members') {
             // Tenant membership verification lookups
             if (filterEqVal === 'usr-owner-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Organization Owner', user_id: 'usr-owner-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Organization Owner', user_id: 'usr-owner-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-mgr-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Gym Manager', user_id: 'usr-mgr-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Gym Manager', user_id: 'usr-mgr-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-trainer-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Trainer', user_id: 'usr-trainer-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Trainer', user_id: 'usr-trainer-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-frontdesk-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Front Desk', user_id: 'usr-frontdesk-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Front Desk', user_id: 'usr-frontdesk-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-nutri-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Nutritionist', user_id: 'usr-nutri-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Nutritionist', user_id: 'usr-nutri-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-member-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Member', user_id: 'usr-member-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Member', user_id: 'usr-member-1', status: 'active' }], count: 1, error: null });
             }
 
             // Organization-scoped members list query
@@ -406,6 +406,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -426,6 +427,8 @@ describe('STRIVA V2 — Phase 8D Security Suite: Gym Owner Member Management Fou
     expect(res.body.pagination).toBeDefined();
     expect(res.body.pagination.total).toBe(3);
     expect(res.body.data[0]).toHaveProperty('name', 'Alex Rivera');
+    expect(res.body.data.find((member: { userId: string }) => member.userId === 'usr-member-2'))
+      .toMatchObject({ status: 'active', membershipTier: null, isTrial: false, trialEndsAt: null });
   });
 
   // ──────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,11 @@
+PASS fixture Auth session enters the actual database-backed app
+PASS a historical open session can be closed without deleting its records or inventing exercises
+PASS browser creates a plan from real catalog rows, starts and saves its first set
+PASS refresh restores actual set records and completed 250kg workout history
+PASS completed session reopens from persisted workout history
+PASS goals, fitness fields and unit preference survive a full reload
+PASS profile nutrition targets persist across a full browser reload
+PASS meal create/edit/history and water writes survive reload through actual PostgreSQL
+PASS real conversation and assistant rows reload after provider fixture tool execution
+PASS weekly source totals are 890kg and progress chart fits 390px mobile
+PASS mobile workout history fits without payment gates

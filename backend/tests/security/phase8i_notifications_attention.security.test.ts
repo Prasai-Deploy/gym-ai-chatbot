@@ -306,7 +306,7 @@ vi.mock('../../src/database/supabase', () => {
               user: {
                 id: 'usr-admin-1',
                 email: 'admin@striva.app',
-                user_metadata: { role: 'Platform Super Admin' },
+                app_metadata: { role: 'Platform Super Admin' },
               },
             },
             error: null,
@@ -389,7 +389,7 @@ vi.mock('../../src/database/supabase', () => {
     },
   };
 
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('Phase 8I: Organization Notifications & Attention System Security Suite', () => {

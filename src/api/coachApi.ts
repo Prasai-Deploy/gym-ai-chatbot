@@ -49,40 +49,49 @@ export const coachApi = {
     const decoder = new TextDecoder();
     let buffer = '';
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    const interrupted = () => new Error('TRINETRA disconnected before finishing its reply. Please try again.');
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) throw interrupted();
 
-      buffer += decoder.decode(value, { stream: true });
-      // Normalize CRLF to LF for consistent block splitting
-      const normalized = buffer.replace(/\r\n/g, '\n');
-      const blocks = normalized.split('\n\n');
-      buffer = blocks.pop() || '';
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.replace(/\r\n/g, '\n').split('\n\n');
+        buffer = blocks.pop() || '';
 
-      for (const block of blocks) {
-        if (!block.trim()) continue;
-        const lines = block.split('\n');
-        let eventType = 'message';
-        let dataStr = '';
+        for (const block of blocks) {
+          if (!block.trim()) continue;
+          const lines = block.split('\n');
+          let eventType = 'message';
+          let dataStr = '';
 
-        for (const line of lines) {
-          if (line.startsWith('event:')) {
-            eventType = line.slice(6).trim();
-          } else if (line.startsWith('data:')) {
-            const val = line.slice(5).trim();
-            dataStr = dataStr ? `${dataStr}\n${val}` : val;
+          for (const line of lines) {
+            if (line.startsWith('event:')) {
+              eventType = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              const val = line.slice(5).trim();
+              dataStr = dataStr ? `${dataStr}\n${val}` : val;
+            }
           }
-        }
 
-        if (dataStr) {
+          if (!dataStr) continue;
+          let data;
           try {
-            const parsedData = JSON.parse(dataStr);
-            onEvent(eventType, parsedData);
+            data = JSON.parse(dataStr);
           } catch {
-            onEvent(eventType, dataStr);
+            data = dataStr;
           }
+          if (eventType === 'done' && (typeof data?.message !== 'string' || !data.message.trim()
+              || typeof data?.conversationId !== 'string' || !data.conversationId.trim())) {
+            throw interrupted();
+          }
+          onEvent(eventType, data);
+          if (eventType === 'done' || eventType === 'error') return;
         }
       }
+    } finally {
+      void reader.cancel().catch(() => undefined);
+      reader.releaseLock();
     }
   },
 

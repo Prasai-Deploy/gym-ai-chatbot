@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Utensils, Loader2, AlertCircle } from '../icons';
 import { cn } from '../tokens';
 
 export interface LogMealModalProps {
   isOpen: boolean;
+  initialMeal?: any;
   onClose: () => void;
   onSaveMeal: (data: {
     meal_type: 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -19,6 +20,7 @@ export interface LogMealModalProps {
 
 export const LogMealModal: React.FC<LogMealModalProps> = ({
   isOpen,
+  initialMeal,
   onClose,
   onSaveMeal,
   isSaving = false,
@@ -26,11 +28,18 @@ export const LogMealModal: React.FC<LogMealModalProps> = ({
 }) => {
   const [mealType, setMealType] = useState<'breakfast' | 'lunch' | 'dinner' | 'snack'>('breakfast');
   const [name, setName] = useState('');
-  const [calories, setCalories] = useState('500');
-  const [protein, setProtein] = useState('30');
-  const [carbs, setCarbs] = useState('50');
-  const [fats, setFats] = useState('15');
+  const [calories, setCalories] = useState('');
+  const [protein, setProtein] = useState('');
+  const [carbs, setCarbs] = useState('');
+  const [fats, setFats] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setName(initialMeal?.food_name || ''); setMealType(initialMeal?.meal_type || 'breakfast');
+    setCalories(initialMeal ? String(initialMeal.calories) : ''); setProtein(initialMeal ? String(initialMeal.protein_g) : '');
+    setCarbs(initialMeal ? String(initialMeal.carbs_g) : ''); setFats(initialMeal ? String(initialMeal.fats_g) : ''); setValidationError(null);
+  }, [isOpen, initialMeal]);
 
   if (!isOpen) return null;
 

@@ -1,3 +1,9 @@
+export function trackingDayQuery(date?: string) {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = new Date();
+  const day = date || [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  return '?' + new URLSearchParams({ date: day, timezone }).toString();
+}
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { httpClient } from '../api/httpClient';
 import { supabase } from '../lib/supabase';
@@ -131,7 +137,7 @@ export function useNutritionData() {
   const query = useQuery({
     queryKey: ['nutrition', 'daily'],
     queryFn: async () => {
-      const res: any = await httpClient.get('/nutrition/daily');
+      const res: any = await httpClient.get('/nutrition/daily' + trackingDayQuery());
       return res?.data || res;
     },
     retry: false,
@@ -156,7 +162,7 @@ export function useProgressData() {
   return useQuery({
     queryKey: ['progress', 'statistics'],
     queryFn: async () => {
-      const res: any = await httpClient.get('/progress/statistics');
+      const res: any = await httpClient.get('/progress/statistics' + trackingDayQuery());
       return res?.data || res;
     },
   });

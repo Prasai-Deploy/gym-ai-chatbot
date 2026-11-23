@@ -8,7 +8,7 @@ import pinoHttp from 'pino-http';
 import { logger } from '@logger/index';
 import { errorHandler } from '@middleware/errorHandler';
 import { healthRouter } from './health';
-import { NotFoundError } from '@errors/AppError';
+import { NotFoundError, PublicAppError } from '@errors/AppError';
 
 export const app = express();
 
@@ -21,14 +21,20 @@ app.use(
 );
 app.use(cors());
 
+// Retired payment paths stop before body parsing, authentication, or provider handling.
+app.use([
+  '/api/v1/billing',
+  '/api/v1/organizations/current/billing',
+  '/api/v1/analytics/financials',
+  '/api/v1/analytics/revenue',
+  '/api/v1/analytics/executive',
+  '/api/v1/analytics/kpis',
+], (_req, _res, next) => {
+  next(new PublicAppError('BILLING_RETIRED', 'Billing is unavailable in this edition of STRIVA.', 410));
+});
+
 // Parsing & Compression
-app.use(
-  express.json({
-    verify: (req: any, _res, buf) => {
-      req.rawBody = buf.toString('utf8');
-    },
-  })
-);
+app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(compression());
 
@@ -67,7 +73,6 @@ import { progressRouter } from '../modules/progress/routes';
 import { intelligenceRouter } from '../modules/intelligence/routes';
 import { aiRouter } from '../modules/ai/routes';
 import { adminRouter } from '../modules/admin/routes';
-import { billingRouter } from '../modules/billing/routes';
 import { organizationRouter } from '../modules/organization';
 import { integrationRouter } from '../modules/integrations';
 import { analyticsRouter } from '../modules/analytics';
@@ -85,7 +90,6 @@ app.use('/api/v1/nutrition', nutritionRouter);
 app.use('/api/v1/progress', progressRouter);
 app.use('/api/v1/intelligence', intelligenceRouter);
 app.use('/api/v1/ai', aiRouter);
-app.use('/api/v1/billing', billingRouter);
 app.use('/api/v1/admin', adminRouter);
 app.use('/api/v1/organizations', organizationRouter);
 app.use('/api/v1/integrations', integrationRouter);

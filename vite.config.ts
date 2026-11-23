@@ -15,9 +15,7 @@ export default defineConfig(({ mode }) => {
     ],
     base: '/',
     define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       'process.env.SUPABASE_URL': JSON.stringify(env.SUPABASE_URL),
-      'process.env.SUPABASE_KEY': JSON.stringify(env.SUPABASE_KEY),
     },
     resolve: {
       alias: {
@@ -28,7 +26,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api/v1': 'http://localhost:5000',
         '/api': 'http://localhost:5000',
-        '/auth': 'http://localhost:5000',
+        '^/auth/(google|logout)(?:[/?]|$)': 'http://localhost:5000',
         '/health': 'http://localhost:5000',
       },
       hmr: process.env.DISABLE_HMR !== 'true',

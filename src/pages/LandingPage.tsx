@@ -30,7 +30,7 @@ export const LandingPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [billingInterval, setBillingInterval] = useState<'monthly' | 'yearly'>('yearly');
+
   const [activePreviewTab, setActivePreviewTab] = useState<'ai' | 'workout' | 'nutrition' | 'progress'>('ai');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
@@ -64,8 +64,8 @@ export const LandingPage: React.FC = () => {
       a: 'TRINETRA AI acts as your contextual fitness copilot. It analyzes completed sessions, volume progression, and daily nutrition logs to suggest weight increments, flag fatigue patterns, evaluate recovery readiness, and answer training questions grounded in your actual metrics.'
     },
     {
-      q: 'What is included in the 14-day free trial?',
-      a: 'Your 14-day free trial provides full, unrestricted access to the entire STRIVA V2 suite: unlimited workout plans, active training execution with rest timers, macro and hydration logging, longitudinal analytics, and TRINETRA AI coaching.'
+      q: 'What is included in the free MVP?',
+      a: 'Registered users can access workout planning and logging, nutrition and water tracking, progress history, and TRINETRA AI coaching without payment or trial expiry. AI usage is subject to abuse protection and operational limits.'
     },
     {
       q: 'Can I cancel or switch between monthly and annual plans?',
@@ -127,10 +127,10 @@ export const LandingPage: React.FC = () => {
               How It Works
             </button>
             <button
-              onClick={() => scrollToSection('pricing')}
+              onClick={() => scrollToSection('access')}
               className="hover:text-white transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#84CC16] rounded px-1"
             >
-              Pricing
+              Free access
             </button>
             <button
               onClick={() => scrollToSection('faq')}
@@ -203,10 +203,10 @@ export const LandingPage: React.FC = () => {
               How It Works
             </button>
             <button
-              onClick={() => scrollToSection('pricing')}
+              onClick={() => scrollToSection('access')}
               className="text-left text-sm font-medium text-slate-300 hover:text-white py-2"
             >
-              Pricing
+              Free access
             </button>
             <button
               onClick={() => scrollToSection('faq')}
@@ -303,7 +303,7 @@ export const LandingPage: React.FC = () => {
             <div className="pt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs text-slate-400">
               <div className="flex items-center gap-2 bg-[#11141D]/70 border border-white/[0.06] px-3.5 py-1.5 rounded-full">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#84CC16]" />
-                <span>14-Day Free Trial</span>
+                <span>Free access for registered users</span>
               </div>
               <div className="flex items-center gap-2 bg-[#11141D]/70 border border-white/[0.06] px-3.5 py-1.5 rounded-full">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#84CC16]" />
@@ -745,130 +745,16 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* ------------------------------------------------------------------ */}
-        {/* 6. MEMBERSHIP & PRICING SECTION (VERIFIED CURRENT PRICING ONLY)     */}
+        {/* 6. FREE MVP ACCESS     */}
         {/* ------------------------------------------------------------------ */}
-        <section id="pricing" className="py-20 md:py-28 bg-[#07090E] border-t border-white/[0.06]">
+        <section id="access" className="py-20 md:py-28 bg-[#07090E] border-t border-white/[0.06]">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-8">
-            <div className="space-y-4">
-              <span className="text-xs font-bold uppercase tracking-widest text-[#84CC16]">
-                Transparent Membership
-              </span>
-              <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold text-white tracking-tight font-display">
-                One complete membership. Zero hidden add-ons.
-              </h2>
-              <p className="text-sm sm:text-base text-slate-400 max-w-xl mx-auto">
-                Full access to all STRIVA V2 modules and the TRINETRA AI guidance engine.
-              </p>
-            </div>
-
-            {/* Interval Toggle */}
-            <div className="inline-flex items-center p-1.5 rounded-2xl bg-[#11141D] border border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => setBillingInterval('monthly')}
-                className={`min-h-[44px] px-6 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                  billingInterval === 'monthly'
-                    ? 'bg-[#1F2433] text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Monthly · ₹799/mo
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingInterval('yearly')}
-                className={`min-h-[44px] px-6 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                  billingInterval === 'yearly'
-                    ? 'bg-[#84CC16] text-black shadow-md shadow-[#84CC16]/20'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>Annual · ₹6,999/yr</span>
-                <span className="text-[10px] font-black uppercase tracking-wider bg-black/20 text-black px-2 py-0.5 rounded-full">
-                  Save ~27%
-                </span>
-              </button>
-            </div>
-
-            {/* Plan Card */}
-            <div className="bg-[#0C0E14] border border-white/[0.12] rounded-3xl p-8 sm:p-12 text-left relative overflow-hidden shadow-2xl">
-              {billingInterval === 'yearly' && (
-                <div className="absolute top-0 right-0 bg-[#84CC16] text-black text-[10px] font-black uppercase tracking-widest px-4 py-1.5 rounded-bl-2xl shadow-sm">
-                  Recommended · Save ~27%
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4 border-b border-white/[0.08] pb-8">
-                <div>
-                  <h3 className="text-2xl font-bold text-white tracking-tight">
-                    STRIVA Membership
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                    Complete access for individual athletes and performance enthusiasts.
-                  </p>
-                </div>
-
-                <div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-4xl sm:text-5xl font-black text-white font-display">
-                      {billingInterval === 'yearly' ? '₹6,999' : '₹799'}
-                    </span>
-                    <span className="text-xs sm:text-sm text-slate-400">
-                      {billingInterval === 'yearly' ? '/ year' : '/ month'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#84CC16] font-semibold mt-1">
-                    {billingInterval === 'yearly' ? 'Equivalent to ~₹583/month' : 'Cancel anytime with zero fees'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Verified Features */}
-              <div className="py-8 space-y-4">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Included in every membership:
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm text-slate-200">
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#84CC16] shrink-0" />
-                    <span>TRINETRA AI Coach with context memory</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#84CC16] shrink-0" />
-                    <span>Active workout logging & live rest timers</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#84CC16] shrink-0" />
-                    <span>Calorie, macro, and hydration telemetry</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#84CC16] shrink-0" />
-                    <span>Longitudinal volume & progressive overload charts</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#84CC16] shrink-0" />
-                    <span>Personalized workout program design</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#84CC16] shrink-0" />
-                    <span>Multi-device sync & high contrast dark UI</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Action Button */}
-              <button
-                type="button"
-                onClick={handlePrimaryCta}
-                className="w-full min-h-[48px] py-4 rounded-xl bg-[#84CC16] hover:bg-[#65A30D] text-black font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#84CC16]/20 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              >
-                <span>{user ? 'Manage Membership in Dashboard' : 'Start with 14 Days Free'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <p className="text-center text-[11px] text-slate-500 mt-3">
-                14-day free trial on initial account setup. Instant activation.
-              </p>
-            </div>
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-white font-display">Your fitness. Free to pursue.</h2>
+            <p className="text-slate-400">Create an account to use TRINETRA, workouts, nutrition, water tracking and progress. No payment, subscription or trial expiry.</p>
+            <button type="button" onClick={handlePrimaryCta} className="min-h-[48px] px-8 py-4 rounded-xl bg-[#84CC16] text-black font-bold">
+              {user ? 'Open dashboard' : 'Create your free account'}
+            </button>
+            <p className="text-xs text-slate-500">AI usage limits help keep STRIVA available to everyone.</p>
           </div>
         </section>
 
@@ -968,10 +854,10 @@ export const LandingPage: React.FC = () => {
               Capabilities
             </button>
             <button
-              onClick={() => scrollToSection('pricing')}
+              onClick={() => scrollToSection('access')}
               className="hover:text-white transition-colors cursor-pointer"
             >
-              Pricing
+              Free access
             </button>
             <button
               onClick={() => scrollToSection('faq')}

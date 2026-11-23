@@ -8,6 +8,7 @@ describe('Member Dashboard Resilience — NutritionRepository & NutritionService
       from: vi.fn().mockReturnValue({
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({
           data: null,
           error: {
@@ -34,6 +35,7 @@ describe('Member Dashboard Resilience — NutritionRepository & NutritionService
       from: vi.fn().mockReturnValue({
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({
           data: null,
           error: {
@@ -61,6 +63,7 @@ describe('Member Dashboard Resilience — NutritionRepository & NutritionService
         return {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
           order: vi.fn().mockResolvedValue({
             data: [], // Legitimate existing table with 0 rows logged today
             error: null,
@@ -90,6 +93,7 @@ describe('Member Dashboard Resilience — NutritionRepository & NutritionService
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
             order: vi.fn().mockResolvedValue({
               data: [
                 { id: 'm-1', meal_type: 'lunch', food_name: 'Grilled Salmon', calories: 450, protein_g: 40, carbs_g: 0, fats_g: 22 },
@@ -102,13 +106,15 @@ describe('Member Dashboard Resilience — NutritionRepository & NutritionService
           return {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
             order: vi.fn().mockResolvedValue({
               data: null,
               error: { code: '22P02', message: 'invalid input syntax for type integer' },
             }),
           };
         }
-        return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) };
+        return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) };
       }),
     } as any;
 
@@ -120,7 +126,8 @@ describe('Member Dashboard Resilience — NutritionRepository & NutritionService
     if (result.isSuccess()) {
       expect(result.value.totalCalories).toBe(450);
       expect(result.value.totalProtein).toBe(40);
-      expect(result.value.totalWaterMl).toBe(0); // Optional hydration defaulted to 0
+      expect(result.value.totalWaterMl).toBeNull(); // Missing hydration remains distinct from zero.
+      expect(result.value.hydrationAvailable).toBe(false); // Optional hydration defaulted to 0
       expect(result.value.meals.length).toBe(1);
     }
   });

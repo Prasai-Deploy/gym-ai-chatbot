@@ -1,22 +1,18 @@
 import React from 'react';
+import { consumerErrorMessage } from '../../utils/consumerErrors';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardGrid } from '../../design-system/dashboard/DashboardGrid';
 import { useMemberHomeData } from '../../hooks/useStrivaApi';
-import { useEntitlement } from '../../hooks/useEntitlement';
-import { SubscriptionRequired } from '../../design-system/billing/SubscriptionRequired';
 import { LoadingSkeleton } from '../../design-system/components/LoadingSkeleton';
-import { Card } from '../../design-system/components/Card';
 import { Button } from '../../design-system/components/Button';
 import { AlertCircle, RefreshCw } from '../../design-system/icons';
-import { isSubscriptionRequiredError } from '../../utils/errorUtils';
 
 import { OnboardingPrompt } from '../../design-system/onboarding/OnboardingPrompt';
 
 export const V3DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { hasAccess, state, loading: isEntitlementLoading } = useEntitlement();
   const {
     userData,
     workoutData,
@@ -34,7 +30,7 @@ export const V3DashboardPage: React.FC = () => {
   const isOnboardingIncomplete = !userData?.fitness?.primary_goal;
 
   // Loading State
-  if (isEntitlementLoading || (hasAccess && isLoading)) {
+  if (isLoading) {
     return (
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="space-y-2">
@@ -58,22 +54,6 @@ export const V3DashboardPage: React.FC = () => {
     );
   }
 
-  // Subscription Required Gate
-  if (!hasAccess && (state === 'EXPIRED' || state === 'CANCELLED')) {
-    return (
-      <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        <SubscriptionRequired featureName="STRIVA Command Center" />
-      </div>
-    );
-  }
-
-  if (isError && isSubscriptionRequiredError(error)) {
-    return (
-      <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        <SubscriptionRequired featureName="STRIVA Command Center" />
-      </div>
-    );
-  }
 
   return (
     <div className="w-full flex flex-col gap-6">
@@ -90,7 +70,7 @@ export const V3DashboardPage: React.FC = () => {
                   Command center sync notice
                 </span>
                 <span className="text-[11px] text-slate-400 font-sans truncate">
-                  Some background metrics could not refresh. Tap Retry to reconnect.
+                  {consumerErrorMessage(error, 'Some background metrics could not refresh. Tap Retry to reconnect.')}
                 </span>
               </div>
             </div>

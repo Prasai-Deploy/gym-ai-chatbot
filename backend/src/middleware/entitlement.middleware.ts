@@ -1,10 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthError, SubscriptionRequiredError } from '@errors/AppError';
-import { supabase } from '@database/supabase';
+import { createUserClient } from '@database/supabase';
+import { getRole } from './rbac.middleware';
 import { logger } from '@logger/index';
 import {
   EntitlementService,
   EntitlementResult,
+  getFreeMvpEntitlement,
   UserIdentityContext,
 } from '../modules/billing/services/EntitlementService';
 import { SubscriptionRepository } from '../modules/billing/repositories/SubscriptionRepository';
@@ -16,9 +18,6 @@ declare global {
     }
   }
 }
-
-const defaultSubscriptionRepo = new SubscriptionRepository(supabase);
-const defaultEntitlementService = new EntitlementService(defaultSubscriptionRepo);
 
 export interface EntitlementMiddlewareOptions {
   feature?: string;
@@ -33,30 +32,29 @@ export interface EntitlementMiddlewareOptions {
  */
 export const requireActiveEntitlement = (
   options?: EntitlementMiddlewareOptions,
-  service: EntitlementService = defaultEntitlementService
+  service?: EntitlementService
 ) => {
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {
-      const user = (req as any).user;
-      if (!user || !user.id) {
+      const user = req.user;
+      if (!user?.id?.trim() || !req.authToken) {
         throw new AuthError('Authentication required to evaluate entitlement');
       }
 
-      // Extract verified role from JWT metadata or tenant context, defaulting to Member
-      const userRole: string =
-        user.user_metadata?.role ||
-        user.app_metadata?.role ||
-        req.organizationContext?.roleKey ||
-        user.role ||
-        'Member';
+      const free = getFreeMvpEntitlement(user.id);
+      if (free) {
+        req.entitlement = free;
+        return next();
+      }
 
       const userContext: UserIdentityContext = {
         id: user.id,
         email: user.email,
-        role: userRole,
+        role: getRole(req),
       };
 
-      const entitlement = await service.getEntitlement(userContext);
+      const evaluator = service ?? new EntitlementService(new SubscriptionRepository(createUserClient(req.authToken)));
+      const entitlement = await evaluator.getEntitlement(userContext);
 
       // Attach authoritative decision to Request for downstream handlers/tools
       req.entitlement = entitlement;

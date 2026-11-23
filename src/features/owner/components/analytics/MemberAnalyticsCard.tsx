@@ -42,7 +42,6 @@ export const MemberAnalyticsCard: React.FC<Props> = ({ data }) => {
   const {
     totalMembers,
     activeMembers,
-    trialMembers,
     inactiveMembers,
     newMembers,
     growth,
@@ -129,13 +128,13 @@ export const MemberAnalyticsCard: React.FC<Props> = ({ data }) => {
           <div className="flex items-center gap-1.5">
             <UserMinus className="w-3.5 h-3.5 text-amber-400" />
             <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-              Trial / Inactive
+              Inactive Members
             </span>
           </div>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold text-amber-400 font-mono">{trialMembers}</span>
+            <span className="text-2xl font-bold text-amber-400 font-mono">{inactiveMembers}</span>
             <span className="text-[11px] text-slate-500">
-              trial • {inactiveMembers} inactive
+              inactive
             </span>
           </div>
         </div>

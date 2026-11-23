@@ -15,7 +15,7 @@ export const MinimalProfileHero: React.FC<MinimalProfileHeroProps> = React.memo(
   userName = 'Athlete',
   email = 'athlete@striva.app',
   role = 'STRIVA Member',
-  memberSinceYear = 2026,
+  memberSinceYear,
   avatarUrl,
   className,
 }) => {
@@ -50,7 +50,7 @@ export const MinimalProfileHero: React.FC<MinimalProfileHeroProps> = React.memo(
       </div>
 
       <div className="text-xs font-semibold text-slate-400 self-start sm:self-center">
-        Member since {memberSinceYear}
+        {memberSinceYear ? 'Member since ' + memberSinceYear : 'STRIVA athlete'}
       </div>
     </div>
   );

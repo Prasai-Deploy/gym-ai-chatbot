@@ -29,7 +29,6 @@ const VALID_OWNER_DESTINATIONS = new Set([
   '/owner/attendance',
   '/owner/trainers',
   '/owner/analytics',
-  '/owner/billing',
 ]);
 
 export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose }) => {

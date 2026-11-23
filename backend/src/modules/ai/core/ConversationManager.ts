@@ -1,7 +1,9 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Result, ok, fail } from '@shared/core/Result';
-import { AppError, NotFoundError } from '@errors/AppError';
+import { AppError, NotFoundError, DatabaseError } from '@errors/AppError';
 import { ChatMessage } from '../providers/IAIProvider';
+
+export const TRINETRA_CONTEXT_MESSAGES = 10;
 
 export interface ConversationRecord {
   id: string;
@@ -45,10 +47,10 @@ export class ConversationManager {
         .select()
         .single();
 
-      if (error) throw error;
+      if (error || !data?.id) throw error || new Error('Missing conversation row');
       return ok(data as ConversationRecord);
     } catch (err: any) {
-      return fail(new AppError(err.message, 500));
+      return fail(new DatabaseError('Unable to create conversation. Please retry.'));
     }
   }
 
@@ -72,16 +74,17 @@ export class ConversationManager {
         .select()
         .single();
 
-      if (error) throw error;
+      if (error || !data) throw error || new Error('Missing message row');
       return ok(data);
     } catch (err: any) {
-      return fail(new AppError(err.message, 500));
+      return fail(new DatabaseError('Unable to save message. Please retry.'));
     }
   }
 
   public async getHistory(
     conversationId: string,
-    securityCheck?: { userId?: string; organizationId?: string }
+    securityCheck?: { userId?: string; organizationId?: string },
+    options?: { recentContext: boolean },
   ): Promise<Result<ChatMessage[], AppError>> {
     try {
       // If security parameters are provided, verify ownership and tenant isolation
@@ -94,9 +97,7 @@ export class ConversationManager {
         if (securityCheck.userId) {
           convQuery = convQuery.eq('user_id', securityCheck.userId);
         }
-        if (securityCheck.organizationId) {
-          convQuery = convQuery.eq('organization_id', securityCheck.organizationId);
-        }
+        convQuery = this.forScope(convQuery, securityCheck.organizationId);
 
         const fetchSingle = typeof (convQuery as any).maybeSingle === 'function'
           ? (convQuery as any).maybeSingle()
@@ -109,22 +110,30 @@ export class ConversationManager {
         }
       }
 
-      const { data, error } = await this.supabase
+      const messageQuery = this.supabase
         .from('ai_messages')
         .select('*')
-        .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true });
+        .eq('conversation_id', conversationId);
+      const recentContext = options?.recentContext === true;
+      const { data, error } = await (recentContext
+        ? messageQuery.in('role', ['user', 'assistant'])
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(TRINETRA_CONTEXT_MESSAGES)
+        : messageQuery.order('created_at', { ascending: true }));
 
       if (error) throw error;
       const messages: ChatMessage[] = (data || []).map((row: any) => ({
+        id: row.id,
+        created_at: row.created_at,
         role: row.role as any,
         content: row.content || '',
         tool_calls: row.tool_calls || undefined,
         tool_call_id: row.tool_call_id || undefined,
       }));
-      return ok(messages);
+      return ok(recentContext ? messages.reverse() : messages);
     } catch (err: any) {
-      return fail(new AppError(err.message, 500));
+      return fail(new DatabaseError('Unable to load conversation history. Please retry.'));
     }
   }
 
@@ -152,7 +161,7 @@ export class ConversationManager {
       let records = (data || []) as ConversationRecord[];
       // If no options specified, default to consumer scope by filtering out organization_advisor
       if (!options?.organizationId && !options?.scope) {
-        records = records.filter((r) => r.scope !== 'organization_advisor');
+        records = records.filter((r) => r.organization_id == null && (r.scope == null || r.scope === 'consumer'));
       }
 
       return ok(records);
@@ -168,17 +177,13 @@ export class ConversationManager {
     organizationId?: string
   ): Promise<Result<ConversationRecord, AppError>> {
     try {
-      let query = this.supabase
+      const query = this.supabase
         .from('ai_conversations')
         .update({ title, updated_at: new Date().toISOString() })
         .eq('id', conversationId)
         .eq('user_id', userId);
 
-      if (organizationId) {
-        query = query.eq('organization_id', organizationId);
-      }
-
-      const { data, error } = await query.select().single();
+      const { data, error } = await this.forScope(query, organizationId).select().maybeSingle();
 
       if (error) throw error;
       if (!data) return fail(new NotFoundError('Conversation not found or access denied'));
@@ -194,23 +199,33 @@ export class ConversationManager {
     organizationId?: string
   ): Promise<Result<void, AppError>> {
     try {
-      let query = this.supabase
+      const query = this.supabase
         .from('ai_conversations')
         .delete()
         .eq('id', conversationId)
         .eq('user_id', userId);
 
-      if (organizationId) {
-        query = query.eq('organization_id', organizationId);
-      }
-
-      const { error } = await query;
+      const { data, error } = await this.forScope(query, organizationId).select('id').maybeSingle();
 
       if (error) throw error;
+      if (!data) return fail(new NotFoundError('Conversation not found or access denied'));
       return ok(undefined);
     } catch (err: any) {
       return fail(new AppError(err.message, 500));
     }
   }
-}
 
+  private forScope<T extends {
+    eq: (column: string, value: string) => T;
+    is: (column: string, value: null) => T;
+    or: (filter: string) => T;
+  }>(
+    query: T,
+    organizationId?: string,
+  ): T {
+    if (organizationId) {
+      return query.eq('organization_id', organizationId).eq('scope', 'organization_advisor');
+    }
+    return query.is('organization_id', null).or('scope.eq.consumer,scope.is.null');
+  }
+}

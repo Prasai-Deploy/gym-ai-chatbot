@@ -11,37 +11,29 @@ export type UserRole =
   | 'Member'
   | 'Demo User';
 
+export function getRole(req: Request): UserRole {
+  const user = req.user;
+  if (user?.email?.toLowerCase() === 'demo@sweatfix.com' || user?.app_metadata?.role === 'Demo User') {
+    return 'Demo User';
+  }
+  if (user?.app_metadata?.role === 'Platform Super Admin') {
+    return 'Platform Super Admin';
+  }
+  const tenantRole = req.organizationContext?.roleKey;
+  return tenantRole && tenantRole !== 'Platform Super Admin' ? tenantRole : 'Member';
+}
+
 export const requireRoles = (allowedRoles: UserRole[]) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    try {
-      const user = (req as any).user;
-      if (!user) {
-        throw new AuthError('Authentication required');
-      }
-
-      let userRole: string =
-        user.user_metadata?.role ||
-        user.app_metadata?.role ||
-        req.organizationContext?.roleKey ||
-        user.role ||
-        'Member';
-
-      if (userRole === 'Gym Owner') {
-        userRole = 'Organization Owner';
-      }
-
-      if (userRole === 'Platform Super Admin') {
-        return next();
-      }
-
-      if (!allowedRoles.includes(userRole as UserRole)) {
-        throw new ForbiddenError(`Access Denied: Role '${userRole}' is not authorized to perform this operation.`);
-      }
-
-      next();
-    } catch (error) {
-      next(error);
+    if (!req.user?.id) {
+      return next(new AuthError('Authentication required'));
     }
+
+    const role = getRole(req);
+    if (!allowedRoles.includes(role)) {
+      return next(new ForbiddenError(`Access Denied: Role '${role}' is not authorized to perform this operation`));
+    }
+
+    next();
   };
 };
-

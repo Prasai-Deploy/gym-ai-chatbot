@@ -1,5 +1,5 @@
+import { NutritionTargetsForm } from '../../design-system/profile/NutritionTargetsForm';
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { PageContainer } from '../../design-system/shell/PageContainer';
 import { ProfileLayout } from '../../design-system/profile/ProfileLayout';
@@ -8,7 +8,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, AlertCircle } from '../../design-system/icons';
 
 export const V3ProfilePage: React.FC = () => {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, logout } = useAuth();
 
@@ -30,12 +29,12 @@ export const V3ProfilePage: React.FC = () => {
   const fitness = identityData?.fitness;
   const preferences = identityData?.preferences;
 
-  const primaryGoal = fitness?.primary_goal || 'Build Strength & Hypertrophy';
-  const initialHeightCm = fitness?.height_cm || 178;
-  const initialWeightKg = fitness?.target_weight_kg || 78;
+  const primaryGoal = fitness?.primary_goal || '';
+  const initialHeightCm = fitness?.height_cm || 0;
+  const initialWeightKg = fitness?.target_weight_kg || 0;
   const initialExperience = fitness?.level
     ? fitness.level.charAt(0).toUpperCase() + fitness.level.slice(1)
-    : 'Intermediate';
+    : 'Beginner';
 
   const initialUnitSystem = preferences?.unit_system || 'metric';
   const initialNotifications = preferences?.push_notifications_enabled ?? true;
@@ -47,36 +46,39 @@ export const V3ProfilePage: React.FC = () => {
     }, 4000);
   };
 
-  const handleSaveGoals = async (primary: string) => {
+  const handleSaveGoals = async (primary: string, secondary: string) => {
     try {
-      await httpClient.patch('/identity/profile/fitness', { primary_goal: primary });
+      await httpClient.patch('/identity/profile/fitness', { primary_goal: primary, secondary_goal: secondary });
       await queryClient.invalidateQueries({ queryKey: ['identity', 'me'] });
       showToast('success', 'Athlete goals updated successfully.');
     } catch (err: any) {
       showToast('error', err?.response?.data?.message || 'Failed to update athlete goals.');
+      throw err;
     }
   };
 
-  const handleSaveFitnessProfile = async (data: { height: number; weight: number; experience: string }) => {
-    if (data.height < 50 || data.height > 260) {
+  const handleSaveFitnessProfile = async (data: { height: number; weight: number; experience: string; age: number; frequency: string }) => {
+    if (data.height && (data.height < 50 || data.height > 260)) {
       showToast('error', 'Please enter a valid height between 50 and 260 cm.');
-      return;
+      throw new Error('Height must be between 50 and 260 cm.');
     }
-    if (data.weight < 20 || data.weight > 350) {
+    if (data.weight && (data.weight < 20 || data.weight > 350)) {
       showToast('error', 'Please enter a valid weight between 20 and 350 kg.');
-      return;
+      throw new Error('Target weight must be between 20 and 350 kg.');
     }
 
     try {
       await httpClient.patch('/identity/profile/fitness', {
-        height_cm: data.height,
-        target_weight_kg: data.weight,
+        height_cm: data.height || null,
+        target_weight_kg: data.weight || null,
         level: data.experience.toLowerCase(),
+        age_years: data.age || null, training_frequency: data.frequency,
       });
       await queryClient.invalidateQueries({ queryKey: ['identity', 'me'] });
       showToast('success', 'Fitness profile and biometrics saved.');
     } catch (err: any) {
       showToast('error', err?.response?.data?.message || 'Failed to update fitness profile.');
+      throw err;
     }
   };
 
@@ -90,8 +92,12 @@ export const V3ProfilePage: React.FC = () => {
       showToast('success', 'Preferences updated.');
     } catch (err: any) {
       showToast('error', err?.response?.data?.message || 'Failed to update preferences.');
+      throw err;
     }
   };
+
+  if (isLoading) return <p role="status" className="p-6 text-slate-400">Loading profile...</p>;
+  if (!identityData) return <p role="alert" className="p-6 text-red-300">Unable to load your profile. Please refresh to retry.</p>;
 
   return (
     <PageContainer
@@ -123,14 +129,21 @@ export const V3ProfilePage: React.FC = () => {
         initialHeightCm={initialHeightCm}
         initialWeightKg={initialWeightKg}
         initialExperience={initialExperience}
+        initialAge={fitness?.age_years || 0}
+        primaryFrequency={fitness?.training_frequency || ''}
+        secondaryGoal={fitness?.secondary_goal || ''}
         initialUnitSystem={initialUnitSystem}
         initialNotifications={initialNotifications}
         onSaveGoals={handleSaveGoals}
         onSaveFitnessProfile={handleSaveFitnessProfile}
         onSavePreferences={handleSavePreferences}
-        onNavigateBilling={() => navigate('/v3/billing')}
         onLogout={() => logout?.()}
       />
+      <NutritionTargetsForm targets={fitness} onSave={async values => {
+        await httpClient.patch('/identity/profile/fitness', values);
+        await queryClient.invalidateQueries({ queryKey: ['identity', 'me'] });
+        await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
+      }} />
     </PageContainer>
   );
 };

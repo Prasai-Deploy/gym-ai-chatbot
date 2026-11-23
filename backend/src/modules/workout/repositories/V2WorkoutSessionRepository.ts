@@ -1,8 +1,8 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { BaseRepository } from '@shared/database/repositories/BaseRepository';
 import { Result, ok, fail } from '@shared/core/Result';
-import { AppError, NotFoundError } from '@errors/AppError';
-import { WorkoutSession, WorkoutState, CompleteSetDTO, normalizeOptionalExerciseId } from '../domain/WorkoutSchemas';
+import { AppError, NotFoundError, PublicAppError } from '@errors/AppError';
+import { WorkoutSession, WorkoutState } from '../domain/WorkoutSchemas';
 
 export interface V2WorkoutSessionRecord {
   id: string;
@@ -16,6 +16,8 @@ export interface V2WorkoutSessionRecord {
   notes?: string | null;
   created_at?: string;
   updated_at?: string;
+  exercise_snapshot?: Array<{ exercise_id: string; name: string; target_sets: number; target_reps: number }>;
+  sets?: any[];
 }
 
 export class V2WorkoutSessionRepository extends BaseRepository<WorkoutSession> {
@@ -23,7 +25,7 @@ export class V2WorkoutSessionRepository extends BaseRepository<WorkoutSession> {
     super(supabase, 'v2_workout_sessions');
   }
 
-  public async startSession(userId: string, planId?: string, title?: string): Promise<Result<V2WorkoutSessionRecord, AppError>> {
+  public async startSession(userId: string, planId?: string, title?: string, exercises: V2WorkoutSessionRecord['exercise_snapshot'] = []): Promise<Result<V2WorkoutSessionRecord, AppError>> {
     try {
       const { data, error } = await this.supabase
         .from('v2_workout_sessions')
@@ -33,6 +35,7 @@ export class V2WorkoutSessionRepository extends BaseRepository<WorkoutSession> {
           title: title || 'Workout Session',
           state: 'started',
           started_at: new Date().toISOString(),
+          exercise_snapshot: exercises,
         })
         .select()
         .single();
@@ -73,8 +76,7 @@ export class V2WorkoutSessionRepository extends BaseRepository<WorkoutSession> {
         .from('v2_workout_sessions')
         .update({
           state: newState,
-          notes: notes || null,
-          ...(newState === 'started' ? { started_at: new Date().toISOString() } : {}),
+          ...(notes !== undefined ? { notes } : {}),
           ...(newState === 'completed' || newState === 'abandoned' ? { completed_at: new Date().toISOString() } : {})
         })
         .eq('id', sessionId)
@@ -91,86 +93,47 @@ export class V2WorkoutSessionRepository extends BaseRepository<WorkoutSession> {
     }
   }
 
-  public async completeSet(setId: string, userId: string, data: CompleteSetDTO): Promise<Result<void, AppError>> {
+  public async getHistory(userId: string, limit: number = 20, offset = 0): Promise<Result<V2WorkoutSessionRecord[], AppError>> {
     try {
-      // 1. Fetch set to discover associated session
-      const { data: setRecord, error: setFetchError } = await this.supabase
-        .from('exercise_sets')
-        .select('id, session_id')
-        .eq('id', setId)
-        .maybeSingle();
-
-      if (setFetchError) throw setFetchError;
-      if (!setRecord) return fail(new NotFoundError('Exercise set not found'));
-
-      // 2. Cross-user isolation: If linked to a session, verify session belongs to authenticated user
-      if (setRecord.session_id) {
-        const { data: sessionRecord, error: sessionFetchError } = await this.supabase
-          .from('v2_workout_sessions')
-          .select('id, user_id')
-          .eq('id', setRecord.session_id)
-          .maybeSingle();
-
-        if (sessionFetchError) throw sessionFetchError;
-        if (!sessionRecord || sessionRecord.user_id !== userId) {
-          return fail(new AppError('Forbidden: Access denied to another member exercise set', 403));
-        }
-      }
-
-      const { error } = await this.supabase
-        .from('exercise_sets')
-        .update({
-          ...data,
-          status: 'completed',
-          completed_at: new Date().toISOString()
-        })
-        .eq('id', setId);
-
-      if (error) throw error;
-      return ok(undefined);
-    } catch (err: any) {
-      if (err instanceof AppError) return fail(err);
-      return fail(new AppError(err.message, 500));
-    }
-  }
-
-  public async createSet(sessionId: string, data: { exercise_id?: string | null; weight_kg?: number; reps?: number; rpe?: number }): Promise<Result<any, AppError>> {
-    try {
-      const normalizedExerciseId = normalizeOptionalExerciseId(data.exercise_id);
-      const { data: created, error } = await this.supabase
-        .from('exercise_sets')
-        .insert({
-          session_id: sessionId,
-          exercise_id: normalizedExerciseId,
-          weight_kg: data.weight_kg || 0,
-          reps: data.reps || 0,
-          rpe: data.rpe || null,
-          status: 'completed',
-          completed_at: new Date().toISOString()
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-      return ok(created);
-    } catch (err: any) {
-      return fail(new AppError(err.message, 500));
-    }
-  }
-
-  public async getHistory(userId: string, limit: number = 20): Promise<Result<V2WorkoutSessionRecord[], AppError>> {
-    try {
-      const { data, error } = await this.supabase
+      let query = this.supabase
         .from('v2_workout_sessions')
         .select('*')
         .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(limit);
+        .order('created_at', { ascending: false }).order('id', { ascending: false });
+      query = offset ? query.range(offset, offset + limit - 1) : query.limit(limit);
+      const { data, error } = await query;
 
       if (error) throw error;
       return ok((data || []) as V2WorkoutSessionRecord[]);
     } catch (err: any) {
       return fail(new AppError(err.message, 500));
     }
+  }
+
+  public async getSets(sessionId: string): Promise<Result<any[], AppError>> {
+    const { data, error } = await this.supabase.from('exercise_sets').select('*').eq('session_id', sessionId)
+      .order('set_number', { ascending: true });
+    return error ? fail(new AppError('Unable to load saved sets', 500)) : ok(data ?? []);
+  }
+
+  public async logPlannedSet(userId: string, sessionId: string, data: any): Promise<Result<any, AppError>> {
+    const { data: saved, error } = await this.supabase.rpc('log_consumer_workout_set', {
+      p_user_id: userId, p_session_id: sessionId, p_exercise_id: data.exercise_id ?? null,
+      p_set_number: data.set_number ?? null, p_reps: data.reps, p_weight_kg: data.weight_kg, p_rpe: data.rpe ?? null,
+    });
+    if (error?.code === 'P0001') {
+      return fail(new PublicAppError('APP_ERROR', 'This set could not be saved. Reload your workout and check the exercise and set number.', 409));
+    }
+    return error ? fail(new AppError(error.message, error.code === '42501' ? 403 : 500)) : ok(Array.isArray(saved) ? saved[0] : saved);
+  }
+
+  public async finishSession(userId: string, sessionId: string, notes?: string): Promise<Result<V2WorkoutSessionRecord, AppError>> {
+    const { data, error } = await this.supabase.rpc('complete_consumer_workout', {
+      p_user_id: userId, p_session_id: sessionId, p_notes: notes ?? null,
+    });
+    if (error?.code === 'P0001') {
+      return fail(new PublicAppError('APP_ERROR', 'Unable to finish this workout. Confirm it is open and all planned sets are complete.', 409));
+    }
+    return error ? fail(new AppError(error.message, error.code === '42501' ? 403 : 500)) : ok(Array.isArray(data) ? data[0] : data);
   }
 }

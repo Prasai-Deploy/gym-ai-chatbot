@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { supabase as defaultSupabase } from '@database/supabase';
-import { ValidationError } from '@errors/AppError';
+import { DatabaseError, ValidationError } from '@errors/AppError';
 import {
   TimeWindow,
   TimeWindowBounds,
@@ -135,35 +135,17 @@ export class OwnerAnalyticsService {
 
   /**
    * 1. MEMBER ANALYTICS
-   * Source: organization_members, subscriptions
+   * Source: organization_members
    */
   public async getMemberAnalytics(orgId: string, bounds: TimeWindowBounds): Promise<MemberAnalyticsData> {
-    // 1. Query organization members
-    let { data: members, error: memErr } = await this.supabase
+    const { data: members, error } = await this.supabase
       .from('organization_members')
       .select('id, user_id, role, status, created_at')
       .eq('organization_id', orgId)
       .eq('role', 'Member');
 
-    // Graceful fallback for mock tests that populate public.profiles directly
-    if ((!members || members.length === 0) && !memErr) {
-      const { data: legacyProfiles } = await this.supabase
-        .from('profiles')
-        .select('id, created_at')
-        .eq('organization_id', orgId);
-
-      if (legacyProfiles && legacyProfiles.length > 0) {
-        members = legacyProfiles.map((p: any) => ({
-          id: p.id,
-          user_id: p.id,
-          role: 'Member',
-          status: 'active',
-          created_at: p.created_at || new Date().toISOString(),
-        }));
-      }
-    }
-
-    const memberList = members || [];
+    if (error || !members) throw new DatabaseError('Unable to load organization member analytics');
+    const memberList = members;
     const totalMembers = memberList.length;
 
     if (totalMembers === 0) {
@@ -181,48 +163,8 @@ export class OwnerAnalyticsService {
       };
     }
 
-    const userIds = memberList.map((m: any) => m.user_id);
-
-    // Fetch subscription states
-    const { data: subs } = await this.supabase
-      .from('subscriptions')
-      .select('user_id, status, tier, trial_ends_at')
-      .in('user_id', userIds);
-
-    const subMap = new Map<string, any>();
-    if (subs) {
-      subs.forEach((s: any) => subMap.set(s.user_id, s));
-    }
-
-    const now = new Date();
-    let activeMembers = 0;
-    let trialMembers = 0;
-    let inactiveMembers = 0;
-    const planDistribution: Record<string, number> = { free: 0, pro: 0, elite: 0 };
-
-    for (const m of memberList) {
-      const sub = subMap.get(m.user_id);
-      if (sub?.tier && planDistribution[sub.tier] !== undefined) {
-        planDistribution[sub.tier]++;
-      }
-
-      const isTrial =
-        sub?.status === 'trialing' ||
-        Boolean(sub?.trial_ends_at && new Date(sub.trial_ends_at) > now);
-
-      if (m.status === 'inactive' || m.status === 'suspended') {
-        inactiveMembers++;
-      } else if (isTrial) {
-        trialMembers++;
-      } else if (sub?.status === 'active') {
-        activeMembers++;
-      } else if (m.status === 'active') {
-        // Active membership in organization without external billing cancellation
-        activeMembers++;
-      } else {
-        inactiveMembers++;
-      }
-    }
+    const activeMembers = memberList.filter((member) => member.status === 'active').length;
+    const inactiveMembers = totalMembers - activeMembers;
 
     // New member counts in current period vs previous period
     const fromTime = new Date(bounds.from).getTime();
@@ -268,15 +210,15 @@ export class OwnerAnalyticsService {
     return {
       totalMembers,
       activeMembers,
-      trialMembers,
+      trialMembers: 0,
       inactiveMembers,
       newMembers: newMembersCurrent,
       growth,
       trendSeries,
-      planDistribution,
+      planDistribution: { free: 0, pro: 0, elite: 0 },
       statusDistribution: {
         active: activeMembers,
-        trial: trialMembers,
+        trial: 0,
         inactive: inactiveMembers,
       },
       hasData: true,
@@ -650,10 +592,6 @@ export class OwnerAnalyticsService {
       attendance,
       trainers,
       retention,
-      financials: {
-        status: 'deferred_phase_8h',
-        note: 'Organization financial analytics deferred to Phase 8H. STRIVA B2C membership subscriptions remain isolated.',
-      },
     };
   }
 }

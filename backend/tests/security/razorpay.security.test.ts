@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { RazorpayProvider } from '../../src/modules/billing/providers/RazorpayProvider';
 import { BillingService } from '../../src/modules/billing/services/BillingService';
 import { SubscriptionRepository } from '../../src/modules/billing/repositories/SubscriptionRepository';
-import { Result, ok, fail } from '../../src/shared/core/Result';
+import { ConsumerCheckout } from '../../src/modules/billing/domain/BillingSchemas';
 
 describe('Sprint 5A.2 — Razorpay Billing & Payment Security Tests', () => {
   const testKeyId = 'rzp_test_key_12345';
@@ -13,9 +13,19 @@ describe('Sprint 5A.2 — Razorpay Billing & Payment Security Tests', () => {
   const testWebhookSecret = 'test_whsec_secret_9999999';
 
   let provider: RazorpayProvider;
+  const pending: ConsumerCheckout = {
+    id: 'deef137b-d073-451a-8ab8-18519fd23fa1', user_id: 'usr-123', tier: 'pro',
+    interval: 'monthly', plan_id: 'plan_RealRazorpay01', amount_paise: 79900, currency: 'INR',
+    total_count: 12, mode: 'test', provider_subscription_id: null, state: 'creating',
+    created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 1800000).toISOString(), revision: 0,
+  };
 
   beforeEach(() => {
     provider = new RazorpayProvider(testKeyId, testKeySecret, testWebhookSecret);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   // Helper to calculate valid HMAC SHA256 signature
@@ -110,83 +120,57 @@ describe('Sprint 5A.2 — Razorpay Billing & Payment Security Tests', () => {
 
   it('10. Invalid webhook signature → causes no billing mutation in BillingService', async () => {
     const mockRepo = {
-      recordPaymentEvent: vi.fn(),
+      beginEvent: vi.fn(),
       upsertSubscription: vi.fn(),
     } as unknown as SubscriptionRepository;
 
-    const service = new BillingService(mockRepo);
+    const service = new BillingService(mockRepo, provider);
     const rawBody = JSON.stringify({ event: 'payment.captured' });
     const invalidSig = 'invalid_sig';
 
-    const result = await service.handleRazorpayWebhook(rawBody, invalidSig, { event: 'payment.captured' });
+    const result = await service.handleRazorpayWebhook(rawBody, invalidSig, 'event_fixture01');
 
     expect(result.isFailure()).toBe(true);
     expect(result.error.message).toContain('Invalid Razorpay webhook signature');
     // Ensure zero database mutations occurred
-    expect(mockRepo.recordPaymentEvent).not.toHaveBeenCalled();
+    expect(mockRepo.beginEvent).not.toHaveBeenCalled();
     expect(mockRepo.upsertSubscription).not.toHaveBeenCalled();
   });
 
   // ── SUBSCRIPTION CREATION & CANCELLATION TESTS ──────────────────────────────
 
-  it('11. Successful Razorpay subscription creation → calls REST API and returns provider response', async () => {
+  it.each(['test', 'live'] as const)('Razorpay mandate creation is retired in %s mode', async mode => {
+    vi.stubEnv('RAZORPAY_MODE', mode);
+    const mockFetch = vi.fn();
+    vi.stubGlobal('fetch', mockFetch);
+    await expect(provider.createSubscription({ ...pending, mode })).rejects.toMatchObject({
+      code: 'BILLING_RETIRED', statusCode: 410,
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('13. Cancellation success → calls Razorpay cancel endpoint and returns the provider subscription', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        id: 'sub_real_razorpay_9999',
-        order_id: 'order_real_1234',
-        currency: 'INR',
+        id: 'sub_RealRazorpay01', status: 'active', plan_id: pending.plan_id,
+        quantity: 1, total_count: 12, paid_count: 1,
       }),
     });
     vi.stubGlobal('fetch', mockFetch);
 
-    const result = await provider.createSubscription('usr-123', 'pro', 'monthly');
+    const success = await provider.cancelSubscription('sub_RealRazorpay01');
 
-    expect(result.provider).toBe('razorpay');
-    expect(result.subscriptionId).toBe('sub_real_razorpay_9999');
-    expect(result.keyId).toBe(testKeyId);
+    expect(success.status).toBe('active');
     expect(mockFetch).toHaveBeenCalledWith(
-      'https://api.razorpay.com/v1/subscriptions',
+      'https://api.razorpay.com/v1/subscriptions/sub_RealRazorpay01/cancel',
       expect.objectContaining({ method: 'POST' })
     );
 
     vi.unstubAllGlobals();
   });
 
-  it('12. Razorpay API failure during subscription creation → propagates error (Fail closed)', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 400,
-      text: async () => 'Invalid Plan ID',
-    });
-    vi.stubGlobal('fetch', mockFetch);
-
-    await expect(provider.createSubscription('usr-123', 'pro', 'monthly')).rejects.toThrow(
-      'Razorpay API returned HTTP 400: Invalid Plan ID'
-    );
-
-    vi.unstubAllGlobals();
-  });
-
-  it('13. Cancellation success → calls Razorpay cancel endpoint and returns true', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: 'sub_real_9999', status: 'cancelled' }),
-    });
-    vi.stubGlobal('fetch', mockFetch);
-
-    const success = await provider.cancelSubscription('sub_real_9999', true);
-
-    expect(success).toBe(true);
-    expect(mockFetch).toHaveBeenCalledWith(
-      'https://api.razorpay.com/v1/subscriptions/sub_real_9999/cancel',
-      expect.objectContaining({ method: 'POST' })
-    );
-
-    vi.unstubAllGlobals();
-  });
-
-  it('14. Cancellation failure → returns false and fails closed', async () => {
+  it('14. Cancellation failure → returns a safe error', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 404,
@@ -194,9 +178,7 @@ describe('Sprint 5A.2 — Razorpay Billing & Payment Security Tests', () => {
     });
     vi.stubGlobal('fetch', mockFetch);
 
-    const success = await provider.cancelSubscription('sub_nonexistent', true);
-
-    expect(success).toBe(false);
+    await expect(provider.cancelSubscription('sub_Nonexistent01')).rejects.toThrow('Razorpay could not complete');
 
     vi.unstubAllGlobals();
   });

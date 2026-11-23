@@ -117,7 +117,7 @@ export interface OwnerAnalyticsOverviewResponse {
   attendance: AttendanceAnalyticsData;
   trainers: TrainerAnalyticsData;
   retention: RetentionAnalyticsData;
-  financials: DeferredFinancialsNotice;
+  financials?: DeferredFinancialsNotice;
 }
 
 export interface AnalyticsQueryParams {

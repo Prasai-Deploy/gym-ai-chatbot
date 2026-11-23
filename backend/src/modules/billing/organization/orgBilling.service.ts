@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { createUserClient } from '@database/supabase';
 import { OrgBillingRepository, orgBillingRepository } from './orgBilling.repository';
 import {
   OrgSubscription,
@@ -11,7 +12,7 @@ import {
   VALID_ORG_SUBSCRIPTION_TRANSITIONS,
 } from './orgBilling.types';
 import { CreateOrgCheckoutDTOType, VerifyOrgPaymentDTOType } from './orgBilling.schemas';
-import { ValidationError, AppError, NotFoundError } from '@errors/AppError';
+import { ValidationError, PublicAppError, NotFoundError } from '@errors/AppError';
 import { logger } from '@logger/index';
 import { env } from '@config/env';
 
@@ -176,215 +177,25 @@ export class OrgBillingService {
     return this.repo.upsertBillingAccount(orgId, data);
   }
 
-  // 2. CHECKOUT INTENT CREATION
-  public async createCheckoutIntent(
-    orgId: string,
-    dto: CreateOrgCheckoutDTOType
-  ): Promise<OrgCheckoutIntentResult> {
-    const keyId = this.getKeyId();
-    const keySecret = this.getKeySecret();
-    if (!keyId || !keySecret) {
-      throw new AppError(
-        'Razorpay API credentials unconfigured in server environment. B2B payments disabled.',
-        503
-      );
-    }
-
-    // Server-authoritative plan lookup
-    const plan = await this.repo.getPlanByCode(dto.plan_code);
-    if (!plan) {
-      throw new NotFoundError(`Gym software plan '${dto.plan_code}' not found.`);
-    }
-
-    // Fail closed if plan is unconfigured or amount is invalid
-    if (!plan.is_configured || !plan.amount_paise || plan.amount_paise <= 0) {
-      throw new ValidationError(
-        `Pricing decision pending: Plan '${plan.name}' pricing is unconfigured and requires owner approval before charges can be created.`
-      );
-    }
-
-    const currentSub = await this.repo.getSubscription(orgId);
-    if (currentSub?.status === 'active') {
-      throw new ValidationError('Organization already has an active gym software subscription.');
-    }
-
-    // Create Razorpay Order server-side
-    const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-    const orderPayload = {
-      amount: plan.amount_paise,
-      currency: plan.currency || 'INR',
-      receipt: `rec_${orgId.slice(0, 8)}_${Date.now()}`,
-      notes: {
-        organization_id: orgId,
-        plan_code: plan.plan_code,
-        interval: dto.interval,
-      },
-    };
-
-    let orderData: any;
-    try {
-      const resp = await fetch(`${this.baseUrl}/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: authHeader,
-        },
-        body: JSON.stringify(orderPayload),
-      });
-
-      if (!resp.ok) {
-        const errText = await resp.text();
-        logger.error({ status: resp.status, errText }, '[OrgBillingService] Razorpay order creation failed');
-        throw new AppError(`Razorpay order creation failed: ${errText}`, 502);
-      }
-
-      orderData = await resp.json();
-    } catch (err: any) {
-      if (err instanceof AppError) throw err;
-      logger.error({ err }, '[OrgBillingService] Exception creating Razorpay order');
-      throw new AppError(`Payment provider network error: ${err.message}`, 502);
-    }
-
-    // Update or insert pending subscription record
-    await this.repo.upsertSubscription(orgId, {
-      plan_id: plan.id,
-      status: 'pending_checkout',
-      billing_interval: dto.interval,
-      currency: plan.currency,
-      amount_paise: plan.amount_paise,
-      razorpay_order_id: orderData.id,
-    });
-
-    return {
-      provider: 'razorpay',
-      keyId,
-      orderId: orderData.id,
-      amount_paise: plan.amount_paise,
-      currency: plan.currency,
-      plan_code: plan.plan_code,
-      plan_name: plan.name,
-    };
+  // Checkout and settlement require an attested, atomic payment binding.
+  private paymentUnavailable(): never {
+    throw new PublicAppError(
+      'ORGANIZATION_PAYMENT_UNAVAILABLE',
+      'Organization payments are temporarily unavailable. Please try again later.',
+      503,
+      true,
+    );
   }
 
-  // 3. PAYMENT VERIFICATION & ACTIVATION
-  public async verifyPayment(
-    orgId: string,
-    dto: VerifyOrgPaymentDTOType
-  ): Promise<{
+  public async createCheckoutIntent(_orgId: string, _dto?: CreateOrgCheckoutDTOType): Promise<OrgCheckoutIntentResult> {
+    return this.paymentUnavailable();
+  }
+
+  public async verifyPayment(_orgId: string, _dto?: VerifyOrgPaymentDTOType): Promise<{
     subscription: OrgSubscription;
     invoice: OrgInvoice;
   }> {
-    const orderOrSubId = dto.razorpay_order_id || dto.razorpay_subscription_id || '';
-    if (!orderOrSubId) {
-      throw new ValidationError('Missing razorpay_order_id or razorpay_subscription_id');
-    }
-
-    // Cryptographic HMAC SHA-256 verification
-    const isValid = this.verifyPaymentSignature(
-      dto.razorpay_payment_id,
-      orderOrSubId,
-      dto.razorpay_signature
-    );
-
-    if (!isValid) {
-      logger.warn(
-        { orgId, paymentId: dto.razorpay_payment_id },
-        '[OrgBillingService] Cryptographic payment signature verification failed'
-      );
-      throw new AppError('Invalid payment signature', 400);
-    }
-
-    // Idempotency: check if invoice for this payment ID already exists
-    const existingInvoice = await this.repo.getInvoiceByRazorpayPaymentId(dto.razorpay_payment_id);
-    const existingSub = await this.repo.getSubscription(orgId);
-
-    if (existingInvoice && existingSub?.status === 'active') {
-      logger.info(
-        { orgId, paymentId: dto.razorpay_payment_id },
-        '[OrgBillingService] Idempotent payment verification — already processed'
-      );
-      return {
-        subscription: existingSub,
-        invoice: existingInvoice,
-      };
-    }
-
-    // Lookup plan
-    const plan = await this.repo.getPlanByCode(dto.plan_code);
-    if (!plan) {
-      throw new NotFoundError(`Plan '${dto.plan_code}' not found.`);
-    }
-
-    const now = new Date();
-    const periodEnd = new Date(now);
-    if (plan.interval === 'yearly') {
-      periodEnd.setFullYear(periodEnd.getFullYear() + 1);
-    } else {
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-    }
-
-    // Transition subscription to 'active'
-    const updatedSub = await this.repo.upsertSubscription(orgId, {
-      plan_id: plan.id,
-      status: 'active',
-      billing_interval: plan.interval,
-      currency: plan.currency,
-      amount_paise: plan.amount_paise || 0,
-      current_period_start: now.toISOString(),
-      current_period_end: periodEnd.toISOString(),
-      cancel_at_period_end: false,
-      cancelled_at: null,
-      razorpay_payment_id: dto.razorpay_payment_id,
-      razorpay_order_id: dto.razorpay_order_id || null,
-      razorpay_subscription_id: dto.razorpay_subscription_id || null,
-    });
-
-    // Generate unique immutable invoice number: INV-YYYY-HEX
-    const year = now.getFullYear();
-    const hex = crypto.randomBytes(3).toString('hex').toUpperCase();
-    const invoiceNumber = `INV-${year}-${orgId.slice(0, 4).toUpperCase()}-${hex}`;
-
-    // Issue invoice receipt (receipt type with unconfigured tax status)
-    const invoice = await this.repo.createInvoice({
-      organization_id: orgId,
-      subscription_id: updatedSub.id,
-      invoice_number: invoiceNumber,
-      amount_paise: plan.amount_paise || 0,
-      subtotal_paise: plan.amount_paise || 0,
-      discount_paise: 0,
-      tax_paise: 0,
-      tax_details: {
-        configured: false,
-        status: 'unconfigured',
-        note: 'GST/Tax settings unconfigured; awaiting legal review. Formatted as Payment Receipt.',
-      },
-      currency: plan.currency,
-      status: 'paid',
-      type: 'receipt',
-      line_items: [
-        {
-          description: `${plan.name} (${plan.interval})`,
-          quantity: 1,
-          unit_price_paise: plan.amount_paise || 0,
-          amount_paise: plan.amount_paise || 0,
-        },
-      ],
-      razorpay_payment_id: dto.razorpay_payment_id,
-      razorpay_order_id: dto.razorpay_order_id || null,
-      issued_at: now.toISOString(),
-      paid_at: now.toISOString(),
-      notes: 'B2B Gym Software Subscription Receipt',
-    });
-
-    logger.info(
-      { orgId, subId: updatedSub.id, invoiceNumber },
-      '[OrgBillingService] Subscription activated successfully'
-    );
-
-    return {
-      subscription: updatedSub,
-      invoice,
-    };
+    return this.paymentUnavailable();
   }
 
   // 4. CANCEL SUBSCRIPTION
@@ -440,132 +251,19 @@ export class OrgBillingService {
 
   public async getInvoiceById(orgId: string, invoiceId: string): Promise<OrgInvoice> {
     const invoice = await this.repo.getInvoiceById(orgId, invoiceId);
-    if (!invoice) {
+    if (!invoice || invoice.organization_id !== orgId) {
       throw new NotFoundError(`Invoice '${invoiceId}' not found for organization.`);
     }
     return invoice;
   }
 
-  // 6. AUTHORITATIVE WEBHOOK PROCESSING (IDEMPOTENT & CRYPTOGRAPHICALLY AUTHENTICATED)
-  public async handleWebhook(
-    rawBody: string,
-    signature: string,
-    payload: any
-  ): Promise<{ received: boolean; status: string; idempotent?: boolean }> {
-    const isValid = this.verifyWebhookSignature(rawBody, signature);
-    if (!isValid) {
-      logger.warn('[OrgBillingService] Webhook rejected: invalid HMAC signature');
-      throw new AppError('Invalid webhook signature', 400);
-    }
-
-    const eventId = payload.id || payload.event_id || `evt_${Date.now()}`;
-    const eventType = payload.event;
-
-    // Idempotency check
-    const existingEvent = await this.repo.getPaymentEvent(eventId);
-    if (existingEvent && existingEvent.status === 'processed') {
-      logger.info({ eventId, eventType }, '[OrgBillingService] Idempotent webhook event ignored (already processed)');
-      return { received: true, status: 'already_processed', idempotent: true };
-    }
-
-    // Record pending event in audit ledger
-    if (!existingEvent) {
-      await this.repo.recordPaymentEvent({
-        event_id: eventId,
-        event_type: eventType,
-        provider: 'razorpay',
-        payload,
-        status: 'pending',
-      });
-    }
-
-    try {
-      if (eventType === 'payment.captured' || eventType === 'order.paid') {
-        const paymentEntity = payload.payload?.payment?.entity;
-        const orgId = paymentEntity?.notes?.organization_id;
-        const planCode = paymentEntity?.notes?.plan_code;
-
-        if (orgId && planCode) {
-          const plan = await this.repo.getPlanByCode(planCode);
-          if (plan) {
-            const now = new Date();
-            const periodEnd = new Date(now);
-            periodEnd.setMonth(periodEnd.getMonth() + 1);
-
-            await this.repo.upsertSubscription(orgId, {
-              plan_id: plan.id,
-              status: 'active',
-              billing_interval: plan.interval,
-              currency: plan.currency,
-              amount_paise: paymentEntity.amount || plan.amount_paise || 0,
-              current_period_start: now.toISOString(),
-              current_period_end: periodEnd.toISOString(),
-              razorpay_payment_id: paymentEntity.id,
-            });
-
-            // Prevent duplicate invoice
-            const existingInv = await this.repo.getInvoiceByRazorpayPaymentId(paymentEntity.id);
-            if (!existingInv) {
-              const hex = crypto.randomBytes(3).toString('hex').toUpperCase();
-              await this.repo.createInvoice({
-                organization_id: orgId,
-                invoice_number: `INV-${now.getFullYear()}-${orgId.slice(0, 4).toUpperCase()}-${hex}`,
-                amount_paise: paymentEntity.amount || plan.amount_paise || 0,
-                subtotal_paise: paymentEntity.amount || plan.amount_paise || 0,
-                discount_paise: 0,
-                tax_paise: 0,
-                tax_details: {
-                  configured: false,
-                  status: 'unconfigured',
-                  note: 'Tax unconfigured; issued as payment receipt via webhook.',
-                },
-                currency: plan.currency,
-                status: 'paid',
-                type: 'receipt',
-                line_items: [
-                  {
-                    description: `${plan.name} (${plan.interval})`,
-                    quantity: 1,
-                    unit_price_paise: paymentEntity.amount || plan.amount_paise || 0,
-                    amount_paise: paymentEntity.amount || plan.amount_paise || 0,
-                  },
-                ],
-                razorpay_payment_id: paymentEntity.id,
-                issued_at: now.toISOString(),
-                paid_at: now.toISOString(),
-              });
-            }
-          }
-        }
-      } else if (eventType === 'payment.failed') {
-        const paymentEntity = payload.payload?.payment?.entity;
-        const orgId = paymentEntity?.notes?.organization_id;
-        if (orgId) {
-          const sub = await this.repo.getSubscription(orgId);
-          if (sub && sub.status === 'active') {
-            await this.repo.updateSubscriptionStatus(orgId, 'past_due');
-          }
-        }
-      } else if (eventType === 'subscription.cancelled') {
-        const subEntity = payload.payload?.subscription?.entity;
-        const subId = subEntity?.id;
-        if (subId) {
-          const sub = await this.repo.getSubscriptionByRazorpayId(subId);
-          if (sub) {
-            await this.repo.updateSubscriptionStatus(sub.organization_id, 'cancelled', {
-              cancelled_at: new Date().toISOString(),
-            });
-          }
-        }
-      }
-
-      await this.repo.markPaymentEventProcessed(eventId, 'processed');
-      return { received: true, status: 'processed' };
-    } catch (err: any) {
-      logger.error({ err, eventId }, '[OrgBillingService] Webhook processing exception');
-      await this.repo.markPaymentEventProcessed(eventId, 'failed', err.message);
-      throw err;
-    }
+  // A retryable failure leaves the event unacknowledged while settlement is paused.
+  public async handleWebhook(_rawBody?: string, _signature?: string, _payload?: unknown): Promise<{
+    received: boolean;
+    status: string;
+    idempotent?: boolean;
+  }> {
+    return this.paymentUnavailable();
   }
 
   // 7. FINANCIAL SUMMARY FOR PHASE 8G/8H
@@ -608,6 +306,11 @@ export class OrgBillingService {
         'Cash receipts collected from B2B gym software licenses. Does not constitute GAAP/accrual-recognized revenue. STRIVA B2C membership subscriptions are strictly isolated.',
     };
   }
+}
+
+/** Use only for read routes guarded by verified organization context and RBAC. */
+export function createOrgBillingReadService(accessToken: string) {
+  return new OrgBillingService(new OrgBillingRepository(createUserClient(accessToken)));
 }
 
 export const orgBillingService = new OrgBillingService();

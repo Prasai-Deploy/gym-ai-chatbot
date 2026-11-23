@@ -1,12 +1,11 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
-import { tenantMiddleware } from '@middleware/tenant.middleware';
+import { resolveTenant, tenantMiddleware } from '@middleware/tenant.middleware';
 import { requireRoles } from '@middleware/rbac.middleware';
 import {
   listOrganizations,
   getOrganizationDetails,
   getOrganizationOverview,
-  getOrganizationById,
   getOrganizationLocations,
   getOrganizationMembers,
   getOrganizationMemberDetail,
@@ -16,14 +15,12 @@ import {
   acceptInvitation,
   updateMemberRole,
 } from './organization.controller';
-import { orgBillingRouter } from '../billing/organization/orgBilling.routes';
+import { ORGANIZATION_STAFF_ROLES } from './organization.service';
 import { orgNotificationRouter } from '../notification/notification.routes';
 import { orgAdvisorRouter } from '../ai/advisor/orgAdvisor.routes';
 
 export const organizationRouter = Router();
-
-// Organization B2B Billing Sub-router
-organizationRouter.use('/current/billing', orgBillingRouter);
+const tenantFromPath = resolveTenant({ organizationParam: 'id' });
 
 // Organization In-App Notifications & Attention Sub-router (Phase 8I)
 organizationRouter.use('/current/notifications', orgNotificationRouter);
@@ -57,7 +54,7 @@ organizationRouter.get('/branding', tenantMiddleware, getOrganizationBranding);
 organizationRouter.get(
   '/current/staff',
   tenantMiddleware,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Front Desk', 'Trainer', 'Nutritionist']),
+  requireRoles(ORGANIZATION_STAFF_ROLES),
   getOrganizationStaff
 );
 organizationRouter.post(
@@ -73,17 +70,17 @@ organizationRouter.patch(
   requireRoles(['Platform Super Admin', 'Organization Owner']),
   updateMemberRole
 );
-organizationRouter.get('/:id', getOrganizationById);
-organizationRouter.get('/:id/locations', getOrganizationLocations);
+organizationRouter.get('/:id', tenantFromPath, getOrganizationDetails);
+organizationRouter.get('/:id/locations', tenantFromPath, getOrganizationLocations);
 organizationRouter.get(
   '/:id/members',
-  tenantMiddleware,
+  tenantFromPath,
   requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   getOrganizationMembers
 );
 organizationRouter.get(
   '/:id/members/:memberId',
-  tenantMiddleware,
+  tenantFromPath,
   requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   getOrganizationMemberDetail
 );

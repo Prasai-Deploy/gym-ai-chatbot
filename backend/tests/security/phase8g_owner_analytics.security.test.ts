@@ -67,9 +67,9 @@ vi.mock('../../src/database/supabase', () => {
         { id: 'usr-member-3', full_name: 'Inactive Bob', email: 'bob@user.app', avatar_url: null },
       ],
       subscriptions: [
-        { user_id: 'usr-member-1', tier: 'pro', status: 'active' },
-        { user_id: 'usr-member-2', tier: 'elite', status: 'active' },
-        { user_id: 'usr-member-3', tier: 'free', status: 'canceled' },
+        { user_id: 'usr-member-1', tier: 'pro', status: 'trialing' },
+        { user_id: 'usr-member-2', tier: 'elite', status: 'canceled' },
+        { user_id: 'usr-member-3', tier: 'free', status: 'active' },
       ],
     };
   };
@@ -253,6 +253,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -384,6 +385,10 @@ describe('Phase 8G: Gym Owner Analytics Security & Multi-Tenancy Suite', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.totalMembers).toBe(3); // Exactly org 1 member count
+    expect(res.body.data).toMatchObject({
+      activeMembers: 2, trialMembers: 0, inactiveMembers: 1,
+      planDistribution: { free: 0, pro: 0, elite: 0 },
+    });
   });
 
   // 12. Global revenue is not exposed in Owner analytics

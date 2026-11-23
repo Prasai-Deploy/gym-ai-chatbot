@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "files": ["src/main.tsx", "src/vite-env.d.ts"],
+  "include": []
+}

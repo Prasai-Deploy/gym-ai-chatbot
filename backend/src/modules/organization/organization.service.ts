@@ -15,6 +15,15 @@ import {
 import { ForbiddenError, ValidationError, NotFoundError } from '@errors/AppError';
 import { UserRole } from '@middleware/rbac.middleware';
 
+export const ORGANIZATION_STAFF_ROLES: UserRole[] = [
+  'Platform Super Admin',
+  'Organization Owner',
+  'Gym Manager',
+  'Front Desk',
+  'Trainer',
+  'Nutritionist',
+];
+
 export const ALLOWED_INVITE_ROLES: UserRole[] = [
   'Organization Owner',
   'Gym Manager',
@@ -27,7 +36,7 @@ export const ALLOWED_INVITE_ROLES: UserRole[] = [
 export class OrganizationService {
   constructor(private readonly repository: OrganizationRepository = new OrganizationRepository()) {}
 
-  async getOrganizationDetails(orgId: string): Promise<{
+  async getOrganizationDetails(orgId: string, includeStaff: boolean): Promise<{
     organization: Organization | null;
     locations: OrganizationLocation[];
     branding: OrganizationBranding | null;
@@ -36,7 +45,7 @@ export class OrganizationService {
     const organization = await this.repository.findById(orgId);
     const locations = await this.repository.getLocations(orgId);
     const branding = await this.repository.getBranding(orgId);
-    const staff = await this.repository.getStaff(orgId);
+    const staff = includeStaff ? await this.repository.getStaff(orgId) : [];
 
     return {
       organization,
@@ -60,6 +69,10 @@ export class OrganizationService {
 
   async isMember(orgId: string, userId: string): Promise<boolean> {
     return this.repository.isMember(orgId, userId);
+  }
+
+  async getBranding(orgId: string): Promise<OrganizationBranding | null> {
+    return this.repository.getBranding(orgId);
   }
 
   async getLocations(orgId: string): Promise<OrganizationLocation[]> {
@@ -189,6 +202,10 @@ export class OrganizationService {
       throw new ForbiddenError('Authenticated email does not match invitation recipient email');
     }
 
+    if (!ALLOWED_INVITE_ROLES.includes(invitation.role_key as UserRole)) {
+      throw new ForbiddenError('Invitation contains an unauthorized role');
+    }
+
     // 6. Upsert membership
     const member = await this.repository.upsertMember({
       organization_id: invitation.organization_id,
@@ -249,6 +266,10 @@ export class OrganizationService {
     // 3. Caller role authorization
     if (callerRole !== 'Platform Super Admin' && callerRole !== 'Organization Owner') {
       throw new ForbiddenError(`Role '${callerRole}' is not authorized to update member roles`);
+    }
+
+    if (locationId && !(await this.repository.getLocationById(orgId, locationId))) {
+      throw new NotFoundError('Location does not belong to the selected organization');
     }
 
     // 4. Update role

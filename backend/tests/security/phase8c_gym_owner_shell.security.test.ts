@@ -157,19 +157,19 @@ vi.mock('../../src/database/supabase', () => {
         then: vi.fn().mockImplementation((resolve) => {
           if (table === 'organization_members') {
             if (filterEqVal === 'usr-owner-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Organization Owner', user_id: 'usr-owner-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Organization Owner', user_id: 'usr-owner-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-mgr-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Gym Manager', user_id: 'usr-mgr-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Gym Manager', user_id: 'usr-mgr-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-trainer-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Trainer', user_id: 'usr-trainer-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Trainer', user_id: 'usr-trainer-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-frontdesk-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Front Desk', user_id: 'usr-frontdesk-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Front Desk', user_id: 'usr-frontdesk-1', status: 'active' }], count: 1, error: null });
             }
             if (filterEqVal === 'usr-member-1') {
-              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Member', user_id: 'usr-member-1' }], count: 1, error: null });
+              return resolve({ data: [{ organization_id: 'org-titan-100', role: 'Member', user_id: 'usr-member-1', status: 'active' }], count: 1, error: null });
             }
             // Staff roster query (where role != 'Member')
             if (filterEqVal === 'org-titan-100') {
@@ -215,6 +215,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -232,6 +233,7 @@ describe('STRIVA V2 — Phase 8C Security Suite: Gym Owner Shell & Overview Dash
     expect(res.body.success).toBe(true);
     expect(res.body.data.organization.id).toBe('org-titan-100');
     expect(res.body.data.organization.name).toBe('Titan Strength Club');
+    expect(res.body.data.viewerRole).toBe('Organization Owner');
   });
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -245,6 +247,7 @@ describe('STRIVA V2 — Phase 8C Security Suite: Gym Owner Shell & Overview Dash
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.organization.id).toBe('org-titan-100');
+    expect(res.body.data.viewerRole).toBe('Gym Manager');
   });
 
   // ──────────────────────────────────────────────────────────────────────────

@@ -5,6 +5,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Historical billing suites explicitly exercise the retained subscription mode.
+    // Phase 16A suites override this to test the shipped mvp_free default and boundaries.
+    env: { STRIVA_PRODUCT_MODE: 'subscription' },
   },
   resolve: {
     alias: {

@@ -1,3 +1,4 @@
+import { PlanScheduleSchema } from '../../../workout/domain/WorkoutSchemas';
 import { z } from 'zod';
 import { BaseTool, ToolContext } from '../BaseTool';
 import { Result, ok, fail } from '@shared/core/Result';
@@ -22,13 +23,14 @@ export class GetProfileTool extends BaseTool<any, any> {
     try {
       const profileRes = await this.identityService.getProfile(context.userId);
       const fitnessRes = await this.identityService.getFitnessProfile(context.userId);
-
-      const profile = profileRes.isSuccess() ? profileRes.value : null;
-      const fitness = fitnessRes.isSuccess() ? fitnessRes.value : null;
+      const preferencesRes = await this.identityService.getPreferences(context.userId);
+      if (profileRes.isFailure()) return fail(profileRes.error);
+      if (fitnessRes.isFailure()) return fail(fitnessRes.error);
+      if (preferencesRes.isFailure()) return fail(preferencesRes.error);
 
       return ok({
         success: true,
-        data: { profile, fitness },
+        data: { profile: profileRes.value, fitness: fitnessRes.value, preferences: preferencesRes.value },
       });
     } catch (err: any) {
       return fail(new AppError(`Failed to retrieve profile: ${err.message}`, 500));
@@ -184,7 +186,7 @@ export class CreateWorkoutTool extends BaseTool<{ title: string; description?: s
   public readonly inputSchema = z.object({
     title: z.string().min(3),
     description: z.string().optional(),
-    schedule: z.any().optional(),
+    schedule: PlanScheduleSchema.optional(),
   }).catchall(z.any());
 
   constructor(private readonly workoutService: WorkoutExecutionService) {

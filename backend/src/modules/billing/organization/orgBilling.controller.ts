@@ -1,16 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
-import { OrgBillingService, orgBillingService } from './orgBilling.service';
+import { createOrgBillingReadService, OrgBillingService, orgBillingService } from './orgBilling.service';
 import {
-  CreateOrgCheckoutDTO,
-  VerifyOrgPaymentDTO,
   CancelOrgSubscriptionDTO,
   UpdateOrgBillingAccountDTO,
   InvoiceQuerySchema,
 } from './orgBilling.schemas';
-import { ForbiddenError, ValidationError } from '@errors/AppError';
+import { AuthError, ForbiddenError } from '@errors/AppError';
 
 export class OrgBillingController {
   constructor(private readonly service: OrgBillingService = orgBillingService) {}
+
+  private getReadService(req: Request): OrgBillingService {
+    if (!req.authToken) throw new AuthError('Authentication required');
+    return createOrgBillingReadService(req.authToken);
+  }
 
   private getOrgId(req: Request): string {
     const orgId = req.organizationContext?.organizationId;
@@ -23,16 +26,17 @@ export class OrgBillingController {
   public getBillingStatus = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = this.getOrgId(req);
-      const data = await this.service.getBillingStatus(orgId);
+      const data = await this.getReadService(req).getBillingStatus(orgId);
       return res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
     }
   };
 
-  public getPlans = async (_req: Request, res: Response, next: NextFunction) => {
+  public getPlans = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const plans = await this.service.getPlans();
+      this.getOrgId(req);
+      const plans = await this.getReadService(req).getPlans();
       return res.status(200).json({ success: true, data: plans });
     } catch (err) {
       next(err);
@@ -42,7 +46,7 @@ export class OrgBillingController {
   public getBillingAccount = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = this.getOrgId(req);
-      const account = await this.service.getBillingAccount(orgId);
+      const account = await this.getReadService(req).getBillingAccount(orgId);
       return res.status(200).json({ success: true, data: account });
     } catch (err) {
       next(err);
@@ -63,8 +67,7 @@ export class OrgBillingController {
   public createCheckout = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = this.getOrgId(req);
-      const validated = CreateOrgCheckoutDTO.parse(req.body);
-      const session = await this.service.createCheckoutIntent(orgId, validated);
+      const session = await this.service.createCheckoutIntent(orgId);
       return res.status(200).json({ success: true, data: session });
     } catch (err) {
       next(err);
@@ -74,8 +77,7 @@ export class OrgBillingController {
   public verifyPayment = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = this.getOrgId(req);
-      const validated = VerifyOrgPaymentDTO.parse(req.body);
-      const result = await this.service.verifyPayment(orgId, validated);
+      const result = await this.service.verifyPayment(orgId);
       return res.status(200).json({
         success: true,
         data: result,
@@ -109,7 +111,7 @@ export class OrgBillingController {
     try {
       const orgId = this.getOrgId(req);
       const query = InvoiceQuerySchema.parse(req.query);
-      const result = await this.service.getInvoices(orgId, query);
+      const result = await this.getReadService(req).getInvoices(orgId, query);
       return res.status(200).json({
         success: true,
         data: result.invoices,
@@ -127,7 +129,7 @@ export class OrgBillingController {
   public getInvoiceById = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = this.getOrgId(req);
-      const invoice = await this.service.getInvoiceById(orgId, req.params.invoiceId);
+      const invoice = await this.getReadService(req).getInvoiceById(orgId, req.params.invoiceId);
       return res.status(200).json({ success: true, data: invoice });
     } catch (err) {
       next(err);
@@ -139,23 +141,16 @@ export class OrgBillingController {
       const orgId = this.getOrgId(req);
       const from = req.query.from as string | undefined;
       const to = req.query.to as string | undefined;
-      const summary = await this.service.getFinancialSummary(orgId, from, to);
+      const summary = await this.getReadService(req).getFinancialSummary(orgId, from, to);
       return res.status(200).json({ success: true, data: summary });
     } catch (err) {
       next(err);
     }
   };
 
-  public handleWebhook = async (req: Request, res: Response, next: NextFunction) => {
+  public handleWebhook = async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const signature = (req.headers['x-razorpay-signature'] as string) || '';
-      const rawBody = (req as any).rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
-
-      if (!signature) {
-        throw new ValidationError('Missing x-razorpay-signature header');
-      }
-
-      const result = await this.service.handleWebhook(rawBody, signature, req.body);
+      const result = await this.service.handleWebhook();
       return res.status(200).json({ success: true, ...result });
     } catch (err) {
       next(err);

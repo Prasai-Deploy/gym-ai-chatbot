@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { RefreshCw, AlertCircle, CreditCard, ShieldAlert } from 'lucide-react';
+import React from 'react';
+import { RefreshCw, AlertCircle, CreditCard } from 'lucide-react';
 import { OwnerHeader } from '../components/OwnerHeader';
 import { OwnerNav } from '../components/OwnerNav';
 import { useOwnerOverview } from '../hooks/useOwnerOverview';
@@ -7,8 +7,6 @@ import {
   useOrgBillingStatus,
   useOrgInvoices,
   useOrgFinancials,
-  useCreateOrgCheckout,
-  useVerifyOrgPayment,
 } from '../hooks/useOwnerBilling';
 import { OrgSubscriptionCard } from '../components/billing/OrgSubscriptionCard';
 import { SetupRequiredNotice } from '../components/billing/SetupRequiredNotice';
@@ -17,8 +15,6 @@ import { OrgFinancialsSummaryCard } from '../components/billing/OrgFinancialsSum
 import { OrgInvoiceTable } from '../components/billing/OrgInvoiceTable';
 
 export const OwnerBillingPage: React.FC = () => {
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
-
   // Load organization header context
   const {
     data: overviewData,
@@ -49,9 +45,6 @@ export const OwnerBillingPage: React.FC = () => {
     refetch: refetchFinancials,
   } = useOrgFinancials();
 
-  const checkoutMutation = useCreateOrgCheckout();
-  const verifyMutation = useVerifyOrgPayment();
-
   const primaryLocation =
     overviewData?.locations?.find((l) => l.is_primary)?.name ||
     overviewData?.locations?.[0]?.name;
@@ -60,49 +53,6 @@ export const OwnerBillingPage: React.FC = () => {
     refetchBilling();
     refetchInvoices();
     refetchFinancials();
-  };
-
-  const handleSelectPlan = async (planCode: string) => {
-    setCheckoutError(null);
-    try {
-      const intent = await checkoutMutation.mutateAsync({
-        plan_code: planCode,
-        interval: 'monthly',
-      });
-
-      // If Razorpay SDK is available on window, open it
-      if (typeof window !== 'undefined' && (window as any).Razorpay) {
-        const rzp = new (window as any).Razorpay({
-          key: intent.keyId,
-          order_id: intent.orderId,
-          name: 'STRIVA Gym Owner OS',
-          description: intent.plan_name,
-          handler: async (response: any) => {
-            try {
-              await verifyMutation.mutateAsync({
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-                plan_code: planCode,
-              });
-              handleRefreshAll();
-            } catch (err: any) {
-              setCheckoutError(err?.message || 'Payment verification failed.');
-            }
-          },
-        });
-        rzp.open();
-      } else {
-        // In local development or automated test mode without Razorpay script
-        setCheckoutError(
-          `Checkout intent created (${intent.orderId}). Live Razorpay checkout script is required for interactive modal presentation.`
-        );
-      }
-    } catch (err: any) {
-      setCheckoutError(
-        err?.message || 'Checkout failed. Ensure B2B pricing and credentials are fully approved.'
-      );
-    }
   };
 
   const isLoading = isOverviewLoading || isBillingLoading;
@@ -174,26 +124,6 @@ export const OwnerBillingPage: React.FC = () => {
           </div>
         )}
 
-        {/* Checkout Error Modal / Alert */}
-        {checkoutError && (
-          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <ShieldAlert className="w-5 h-5 shrink-0 text-amber-400" />
-              <div>
-                <span className="text-xs font-bold block">Checkout Notice</span>
-                <span className="text-[11px] text-amber-200/90 block">{checkoutError}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCheckoutError(null)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
         {/* Loading Skeleton */}
         {isLoading ? (
           <div className="space-y-6 animate-pulse">
@@ -221,12 +151,12 @@ export const OwnerBillingPage: React.FC = () => {
               isLoading={isFinancialsLoading}
             />
 
+            <p role="status" className="text-sm text-amber-300">Organization checkout is temporarily unavailable.</p>
+
             {/* Available Gym Software Plans */}
             <OrgPlansGrid
               plans={billingStatus?.availablePlans || []}
               currentSubscription={billingStatus?.subscription || null}
-              onSelectPlan={handleSelectPlan}
-              isLoadingCheckout={checkoutMutation.isPending}
             />
 
             {/* Invoices & Receipts Ledger */}

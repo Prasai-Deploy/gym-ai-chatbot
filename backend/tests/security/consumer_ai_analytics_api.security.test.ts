@@ -63,9 +63,14 @@ vi.mock('../../src/database/supabase', () => {
               data: {
                 id: 'sub-pro-1',
                 user_id: filterUserId || 'usr-consumer-a',
+                provider: 'razorpay',
+                razorpay_state: 'active',
+                razorpay_subscription_id: 'sub_VerifiedFixture',
+                razorpay_payment_id: 'pay_VerifiedFixture',
+                verified_paid_at: new Date(Date.now() - 1000).toISOString(),
                 status: 'active',
                 tier: 'pro',
-                current_period_start: new Date().toISOString(),
+                current_period_start: new Date(Date.now() - 1000).toISOString(),
                 current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
               },
               error: null,
@@ -94,7 +99,7 @@ vi.mock('../../src/database/supabase', () => {
     }),
   };
 
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('STRIVA V2 Phase 13B-2 — Consumer AI Analytics API Security Suite', () => {

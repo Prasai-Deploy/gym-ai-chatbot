@@ -1,10 +1,24 @@
 import { Request, Response, NextFunction } from 'express';
-import { AuthError, AppError } from '@errors/AppError';
-import { supabase } from '@database/supabase';
+import { AuthError } from '@errors/AppError';
+import { createUserClient, supabaseAdmin } from '@database/supabase';
 import { SubscriptionRepository } from '../modules/billing/repositories/SubscriptionRepository';
 import { SubscriptionTier, TIER_LIMITS } from '../modules/billing/domain/BillingSchemas';
 
-const subRepo = new SubscriptionRepository(supabase);
+import { EntitlementService } from '../modules/billing/services/EntitlementService';
+import { getRole } from './rbac.middleware';
+import { isFreeMvp, MVP_LIMITS } from '../config/productMode';
+
+const usageRepository = new SubscriptionRepository(supabaseAdmin);
+
+async function getEntitledTier(req: Request): Promise<SubscriptionTier> {
+  if (!req.user?.id || !req.authToken) throw new AuthError('Unauthorized access');
+  const repo = new SubscriptionRepository(createUserClient(req.authToken));
+  const result = await new EntitlementService(repo).getEntitlement({
+    id: req.user.id, email: req.user.email, role: getRole(req),
+  });
+  const tier = result.tier;
+  return result.hasAccess && (tier === 'pro' || tier === 'elite') ? tier : 'free';
+}
 
 const TIER_WEIGHT: Record<SubscriptionTier, number> = {
   free: 1,
@@ -15,13 +29,9 @@ const TIER_WEIGHT: Record<SubscriptionTier, number> = {
 export const requireSubscription = (minTier: SubscriptionTier) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const user = (req as any).user;
-      if (!user) throw new AuthError('Unauthorized access');
-
-      const subRes = await subRepo.getByUserId(user.id);
-      if (subRes.isFailure()) throw subRes.error;
-
-      const userTier = subRes.value.tier;
+      const userTier = await getEntitledTier(req);
+      // Feature access only; authentication above and independent RBAC remain mandatory.
+      if (isFreeMvp()) return next();
       if (TIER_WEIGHT[userTier] < TIER_WEIGHT[minTier]) {
         return res.status(403).json({
           success: false,
@@ -44,24 +54,19 @@ export const requireSubscription = (minTier: SubscriptionTier) => {
 export const checkFeatureLimit = (featureKey: string) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const user = (req as any).user;
-      if (!user) throw new AuthError('Unauthorized access');
-
-      const subRes = await subRepo.getByUserId(user.id);
-      if (subRes.isFailure()) throw subRes.error;
-
-      const tier = subRes.value.tier;
-      const limits = TIER_LIMITS[tier] || TIER_LIMITS.free;
+      const tier = await getEntitledTier(req);
+      const limits = isFreeMvp() ? MVP_LIMITS : TIER_LIMITS[tier] || TIER_LIMITS.free;
       const limit = featureKey === 'ai_queries' ? limits.ai_queries_daily : limits.ai_plans_monthly;
 
-      const usageRes = await subRepo.checkAndUpdateFeatureUsage(user.id, featureKey, limit);
+      const usageRes = await usageRepository.checkAndUpdateFeatureUsage(req.user.id, featureKey, limit);
       if (usageRes.isFailure()) throw usageRes.error;
 
       if (!usageRes.value.allowed) {
         return res.status(429).json({
           success: false,
           error: {
-            message: `You have reached your ${featureKey} limit for your current ${tier.toUpperCase()} tier. Please upgrade to unlock higher limits.`,
+            message: isFreeMvp() ? 'Your AI usage limit has been reached. Please try again after the usage window resets.'
+              : `You have reached your ${featureKey} limit for your current ${tier.toUpperCase()} tier. Please upgrade to unlock higher limits.`,
             code: 'FEATURE_LIMIT_EXCEEDED',
             tier,
             featureKey,

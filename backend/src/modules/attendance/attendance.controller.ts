@@ -1,3 +1,4 @@
+import { getRole } from '@middleware/rbac.middleware';
 import { Request, Response, NextFunction } from 'express';
 import { AttendanceService } from './attendance.service';
 import { ForbiddenError, ValidationError } from '@errors/AppError';
@@ -12,7 +13,7 @@ export const checkIn = async (req: Request, res: Response, next: NextFunction) =
       throw new ForbiddenError('Organization tenant context and authentication required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const record = await service.checkIn(user.id, callerRole, orgId, req.body);
 
     res.status(201).json({ success: true, data: record });
@@ -34,7 +35,7 @@ export const checkOut = async (req: Request, res: Response, next: NextFunction) 
       throw new ValidationError('attendanceId is required for check-out');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const record = await service.checkOut(user.id, callerRole, orgId, attendanceId);
 
     res.json({ success: true, data: record });
@@ -66,7 +67,7 @@ export const getHistory = async (req: Request, res: Response, next: NextFunction
       throw new ForbiddenError('Organization tenant context and authentication required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const isStaff = ['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Front Desk', 'Trainer'].includes(callerRole);
 
     let targetUserId = req.query.userId as string | undefined;

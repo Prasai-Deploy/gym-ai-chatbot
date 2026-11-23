@@ -60,6 +60,7 @@ describe('DB-4L: Application Integration Remediation Regression Suite', () => {
             return {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
               single: vi.fn().mockResolvedValue({
                 data: {
                   id: mockSessionId,
@@ -222,6 +223,7 @@ describe('DB-4L: Application Integration Remediation Regression Suite', () => {
               }),
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
               order: vi.fn().mockImplementation(() => {
                 return Promise.resolve({ data: insertedMeals, error: null });
               }),
@@ -231,6 +233,7 @@ describe('DB-4L: Application Integration Remediation Regression Suite', () => {
             return {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
               order: vi.fn().mockResolvedValue({ data: [], error: null }),
             };
           }

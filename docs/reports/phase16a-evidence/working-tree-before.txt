@@ -1,0 +1,102 @@
+ M .env.example
+ M .gitignore
+ M backend/.env.example
+ M backend/src/app/app.ts
+ M backend/src/database/supabase.ts
+ M backend/src/logger/index.ts
+ M backend/src/middleware/auth.middleware.ts
+ M backend/src/middleware/auth.ts
+ M backend/src/middleware/billing.ts
+ M backend/src/middleware/entitlement.middleware.ts
+ M backend/src/middleware/rbac.middleware.ts
+ M backend/src/middleware/tenant.middleware.ts
+ M backend/src/modules/admin/controllers/AdminController.ts
+ M backend/src/modules/admin/routes.ts
+ M backend/src/modules/ai/advisor/orgAdvisor.controller.ts
+ M backend/src/modules/ai/advisor/orgAdvisor.routes.ts
+ M backend/src/modules/ai/controllers/AIController.ts
+ M backend/src/modules/ai/core/ConversationManager.ts
+ M backend/src/modules/analytics/analytics.routes.ts
+ M backend/src/modules/attendance/attendance.controller.ts
+ M backend/src/modules/billing/controllers/BillingController.ts
+ M backend/src/modules/billing/domain/BillingSchemas.ts
+ M backend/src/modules/billing/organization/orgBilling.controller.ts
+ M backend/src/modules/billing/organization/orgBilling.service.ts
+ M backend/src/modules/billing/providers/IPaymentProvider.ts
+ M backend/src/modules/billing/providers/RazorpayProvider.ts
+ M backend/src/modules/billing/repositories/SubscriptionRepository.ts
+ M backend/src/modules/billing/routes.ts
+ M backend/src/modules/billing/services/BillingService.ts
+ M backend/src/modules/billing/services/EntitlementService.ts
+ M backend/src/modules/exercise/controllers/AdminExerciseController.ts
+ M backend/src/modules/exercise/routes.ts
+ M backend/src/modules/integrations/integration.routes.ts
+ M backend/src/modules/organization/organization.controller.ts
+ M backend/src/modules/organization/organization.repository.ts
+ M backend/src/modules/organization/organization.routes.ts
+ M backend/src/modules/organization/organization.service.ts
+ M backend/src/modules/trainer/trainer.controller.ts
+ M backend/src/modules/workout/controllers/AdminWorkoutController.ts
+ M backend/src/modules/workout/controllers/WorkoutController.ts
+ M backend/src/modules/workout/domain/WorkoutSchemas.ts
+ M backend/src/modules/workout/routes.ts
+ M backend/src/modules/workout/services/WorkoutExecutionService.ts
+ M backend/tests/security/admin_auth.security.test.ts
+ M backend/tests/security/ai_chatbot_audit_remediation.security.test.ts
+ M backend/tests/security/consumer_ai_analytics_api.security.test.ts
+ M backend/tests/security/cross_user_isolation.security.test.ts
+ M backend/tests/security/db5k_staging_target_guard.security.test.ts
+ M backend/tests/security/entitlement.security.test.ts
+ M backend/tests/security/global_trial_subscription_lifecycle.security.test.ts
+ M backend/tests/security/monetization_lifecycle.security.test.ts
+ M backend/tests/security/phase4_tenant_auth.security.test.ts
+ M backend/tests/security/phase5_domain_apis.security.test.ts
+ M backend/tests/security/phase8b_organization_staff.security.test.ts
+ M backend/tests/security/phase8c_gym_owner_shell.security.test.ts
+ M backend/tests/security/phase8d_member_management.security.test.ts
+ M backend/tests/security/phase8e_attendance_operations.security.test.ts
+ M backend/tests/security/phase8f_trainer_management.security.test.ts
+ M backend/tests/security/phase8g_owner_analytics.security.test.ts
+ M backend/tests/security/phase8h_organization_billing.security.test.ts
+ M backend/tests/security/phase8i_notifications_attention.security.test.ts
+ M backend/tests/security/phase8j_b2b_trinetra.security.test.ts
+ M backend/tests/security/phase8k_final_e2e_verification.security.test.ts
+ M backend/tests/security/phase9a_rls_recursion_fix.security.test.ts
+ M backend/tests/security/razorpay.security.test.ts
+ M backend/tests/security/razorpay_hardening.security.test.ts
+ M backend/tests/security/single_plan_pricing.security.test.ts
+ M backend/tests/unit/trinetra_runtime.unit.test.ts
+ M docs/STRIVA_V2_API_SPEC.md
+ M src/api/billingApi.ts
+ M src/api/entitlementApi.ts
+ M src/components/Login.tsx
+ M src/features/billing/pages/BillingDashboard.tsx
+ M src/features/billing/pages/CheckoutSuccessPage.tsx
+ M src/features/billing/pages/PricingPage.tsx
+ M src/features/owner/hooks/useOwnerAccess.ts
+ M src/features/owner/hooks/useOwnerOverview.ts
+ M src/features/owner/layout/OwnerLayout.tsx
+ M src/hooks/useEntitlement.ts
+ M src/lib/supabase.ts
+ M src/pages/AuthCallback.tsx
+ M vite.config.ts
+?? backend/scripts/apply_staging_migrations.js
+?? backend/scripts/reconcile_consumer_subscription.ts
+?? backend/src/modules/billing/services/ConsumerReversalService.ts
+?? backend/supabase/migrations/phase_15a_authorization_security.sql
+?? backend/supabase/migrations/phase_15b_consumer_billing_integrity.sql
+?? backend/supabase/migrations/phase_15c1_billing_state_corrections.sql
+?? backend/supabase/migrations/phase_15c2_consumer_reversal_policy.sql
+?? backend/tests/integration/phase15a_authorization_postgres.integration.test.ts
+?? backend/tests/integration/phase15b_consumer_billing_postgres.integration.test.ts
+?? backend/tests/integration/phase15c1_oauth.browser.mjs
+?? backend/tests/security/phase15a_authorization.security.test.ts
+?? backend/tests/security/phase15b_consumer_billing.security.test.ts
+?? docs/reports/CODEX_PROJECT_HANDOVER_AUDIT.md
+?? docs/reports/PHASE-15A-AUTHORIZATION-SECURITY-REMEDIATION.md
+?? docs/reports/PHASE-15B-CONSUMER-BILLING-INTEGRITY.md
+?? docs/reports/PHASE-15C-RAZORPAY-SANDBOX-VALIDATION.md
+?? docs/reports/PHASE-15C1-BILLING-STATE-CORRECTIONS.md
+?? docs/reports/PHASE-15C2-REVERSAL-POLICY-IMPLEMENTATION.md
+?? docs/reports/phase16a-evidence/
+?? src/lib/authReturn.ts

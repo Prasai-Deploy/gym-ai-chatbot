@@ -13,10 +13,9 @@ export class NotificationRepository {
   public async listNotifications(
     orgId: string,
     userId: string,
-    role: string,
+    _role: string,
     query: NotificationListQuery = {}
   ): Promise<{ notifications: OrgNotification[]; total: number; unreadCount: number }> {
-    const isOwnerOrSuperAdmin = role === 'Organization Owner' || role === 'Platform Super Admin';
     const limit = query.limit ?? 20;
     const offset = query.offset ?? 0;
 
@@ -26,10 +25,7 @@ export class NotificationRepository {
       .select('*')
       .eq('organization_id', orgId);
 
-    if (!isOwnerOrSuperAdmin) {
-      // Non-owners can never see billing notifications
-      dbQuery = dbQuery.not('type', 'ilike', 'billing_%');
-    }
+    dbQuery = dbQuery.not('type', 'ilike', 'billing%');
 
     dbQuery = dbQuery.order('created_at', { ascending: false });
 
@@ -84,17 +80,13 @@ export class NotificationRepository {
   /**
    * Get total unread notifications count specifically for this recipient user
    */
-  public async getUnreadCount(orgId: string, userId: string, role: string): Promise<number> {
-    const isOwnerOrSuperAdmin = role === 'Organization Owner' || role === 'Platform Super Admin';
-
+  public async getUnreadCount(orgId: string, userId: string, _role: string): Promise<number> {
     let query = this.supabase
       .from('organization_notifications')
       .select('id, recipient_user_id, is_read')
       .eq('organization_id', orgId);
 
-    if (!isOwnerOrSuperAdmin) {
-      query = query.not('type', 'ilike', 'billing_%');
-    }
+    query = query.not('type', 'ilike', 'billing%');
 
     const { data: notifications, error } = await query;
     if (error) {
@@ -186,8 +178,7 @@ export class NotificationRepository {
   /**
    * Mark all unread notifications as read specifically for this recipient user
    */
-  public async markAllAsRead(orgId: string, userId: string, role: string): Promise<number> {
-    const isOwnerOrSuperAdmin = role === 'Organization Owner' || role === 'Platform Super Admin';
+  public async markAllAsRead(orgId: string, userId: string, _role: string): Promise<number> {
     const nowIso = new Date().toISOString();
 
     // 1. Find all authorized notifications for this tenant
@@ -196,9 +187,7 @@ export class NotificationRepository {
       .select('id')
       .eq('organization_id', orgId);
 
-    if (!isOwnerOrSuperAdmin) {
-      query = query.not('type', 'ilike', 'billing_%');
-    }
+    query = query.not('type', 'ilike', 'billing%');
 
     const { data: allNotifs, error: queryErr } = await query;
     if (queryErr) {

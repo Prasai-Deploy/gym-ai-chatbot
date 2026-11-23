@@ -11,7 +11,7 @@ export class ProgressController {
   public getStatistics = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const result = await this.analyticsService.getStatistics(userId);
+      const result = await this.analyticsService.getStatistics(userId, typeof req.query.timezone === 'string' ? req.query.timezone : 'UTC');
       
       if (result.isFailure()) throw result.error;
       

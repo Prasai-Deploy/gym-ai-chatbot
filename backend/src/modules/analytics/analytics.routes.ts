@@ -1,22 +1,17 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
 import { tenantMiddleware } from '@middleware/tenant.middleware';
-import { requireRoles } from '@middleware/rbac.middleware';
+import { getRole, requireRoles } from '@middleware/rbac.middleware';
 import { analyticsEngine } from './AnalyticsEngine';
 import {
-  revenueAnalytics,
   attendanceAnalytics,
-  memberAnalytics,
-  trainerAnalytics,
   workoutAnalytics,
   nutritionAnalytics,
-  retentionAnalytics,
 } from './AnalyticsEngines';
 import { ownerAnalyticsService } from './ownerAnalytics.service';
-import { DateRange, ReportType, ReportFormat } from './analytics.types';
-import { ValidationError } from '@errors/AppError';
+import { DateRange, ReportFormat } from './analytics.types';
+import { PublicAppError, ValidationError } from '@errors/AppError';
 import { AttendanceService } from '../attendance/attendance.service';
-import { orgBillingService } from '../billing/organization/orgBilling.service';
 
 export const analyticsRouter = Router();
 analyticsRouter.use(requireAuth);
@@ -157,84 +152,12 @@ analyticsRouter.get(
   }
 );
 
-/**
- * GET /api/v1/analytics/financials
- * Scoped B2B Gym Software financial metrics.
- * Excludes consumer subscriptions.
- */
-analyticsRouter.get(
-  '/financials',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner']),
-  async (req, res, next) => {
-    try {
-      const bounds = ownerAnalyticsService.parseTimeWindow(
-        req.query.window as string,
-        req.query.from as string,
-        req.query.to as string
-      );
-      const data = await orgBillingService.getFinancialSummary(getOrgId(req), bounds.from, bounds.to);
-      res.json({ success: true, data });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-// ─── Executive & Legacy KPIs ─────────────────────────────────────────────────
-analyticsRouter.get(
-  '/executive',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
-  async (req, res, next) => {
-    try {
-      const report = await analyticsEngine.getFullReport(getOrgId(req), getPeriod(req));
-      res.json({ success: true, data: report });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-analyticsRouter.get(
-  '/kpis',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
-  async (req, res, next) => {
-    try {
-      const report = await analyticsEngine.getFullReport(getOrgId(req), getPeriod(req));
-      res.json({ success: true, data: { kpis: report.kpis } });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-analyticsRouter.get('/kpis/catalog', requireAuth, (_req, res) => {
-  res.json({ success: true, data: { catalog: analyticsEngine.getKPICatalog() } });
-});
-
-// ─── Legacy/Platform Revenue ─────────────────────────────────────────────────
-analyticsRouter.get(
-  '/revenue',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
-  async (req, res, next) => {
-    try {
-      const data = await revenueAnalytics.compute(getOrgId(req), getPeriod(req));
-      res.json({ success: true, data });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
 // ─── Attendance Self-History & Operational Fallbacks ─────────────────────────
 analyticsRouter.get('/attendance/history', requireAuth, async (req: any, res, next) => {
   try {
     const orgId = getOrgId(req);
     const targetUserId = (req.query.userId as string) || req.user.id;
-    const callerRole = req.organizationContext?.roleKey || req.user.user_metadata?.role || req.user.role || 'Member';
+    const callerRole = getRole(req);
 
     if (targetUserId !== req.user.id) {
       const isStaff = ['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Front Desk', 'Trainer'].includes(callerRole);
@@ -253,7 +176,7 @@ analyticsRouter.get('/attendance/history', requireAuth, async (req: any, res, ne
 analyticsRouter.post('/attendance/checkin', requireAuth, async (req: any, res, next) => {
   try {
     const orgId = getOrgId(req);
-    const callerRole = req.organizationContext?.roleKey || req.user.user_metadata?.role || req.user.role || 'Member';
+    const callerRole = getRole(req);
     const data = await attendanceService.checkIn(req.user.id, callerRole, orgId, req.body);
     res.status(201).json({ success: true, data });
   } catch (err) {
@@ -266,7 +189,7 @@ analyticsRouter.post('/attendance/checkout', requireAuth, async (req: any, res, 
     const orgId = getOrgId(req);
     const { attendanceId } = req.body;
     if (!attendanceId) throw new ValidationError('attendanceId is required for check-out');
-    const callerRole = req.organizationContext?.roleKey || req.user.user_metadata?.role || req.user.role || 'Member';
+    const callerRole = getRole(req);
     const data = await attendanceService.checkOut(req.user.id, callerRole, orgId, attendanceId);
     res.json({ success: true, data });
   } catch (err) {
@@ -275,7 +198,7 @@ analyticsRouter.post('/attendance/checkout', requireAuth, async (req: any, res, 
 });
 
 // ─── Additional Workouts & Nutrition Telemetry ──────────────────────────────
-analyticsRouter.get('/workouts', requireAuth, async (req, res, next) => {
+analyticsRouter.get('/workouts', requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), async (req, res, next) => {
   try {
     const data = await workoutAnalytics.compute(getOrgId(req), getPeriod(req));
     res.json({ success: true, data });
@@ -284,7 +207,7 @@ analyticsRouter.get('/workouts', requireAuth, async (req, res, next) => {
   }
 });
 
-analyticsRouter.get('/nutrition', requireAuth, async (req, res, next) => {
+analyticsRouter.get('/nutrition', requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), async (req, res, next) => {
   try {
     const data = await nutritionAnalytics.compute(getOrgId(req), getPeriod(req));
     res.json({ success: true, data });
@@ -294,9 +217,18 @@ analyticsRouter.get('/nutrition', requireAuth, async (req, res, next) => {
 });
 
 // ─── Reports & Export ────────────────────────────────────────────────────────
-analyticsRouter.post('/reports', requireAuth, async (req, res, next) => {
+analyticsRouter.post('/reports', requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), async (req, res, next) => {
   try {
-    const { reportType, format } = req.body as { reportType: ReportType; format: ReportFormat };
+    const { reportType, format } = req.body ?? {};
+    if (['executive', 'revenue', 'members', 'trainers', 'retention'].includes(reportType)) {
+      throw new PublicAppError('BILLING_RETIRED', 'This report contains billing data and is unavailable.', 410);
+    }
+    if (reportType !== 'attendance' && reportType !== 'workouts' && reportType !== 'nutrition') {
+      throw new ValidationError('Choose an attendance, workout, or nutrition report.');
+    }
+    if (format !== 'json' && format !== 'csv' && format !== 'pdf_blueprint') {
+      throw new ValidationError('Choose a supported report format.');
+    }
     const result = await analyticsEngine.exportReport(getOrgId(req), getPeriod(req), reportType, format);
 
     if (format === 'csv' && result.csvContent) {

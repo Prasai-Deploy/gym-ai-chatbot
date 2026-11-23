@@ -32,21 +32,12 @@ router.post('/demo/reset', requireAuth, controller.resetDemoData);
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const userId = (req as any).user.id;
-    const [profile, fitness, preferences] = await Promise.all([
-      service.getProfile(userId),
-      service.getFitnessProfile(userId),
-      service.getPreferences(userId)
-    ]);
-
-    if (profile.isFailure()) throw profile.error;
+    const result = await service.getAccount(userId);
+    if (result.isFailure()) throw result.error;
 
     return res.status(200).json({
       success: true,
-      data: {
-        profile: profile.isSuccess() ? profile.value : null,
-        fitness: fitness.isSuccess() ? fitness.value : null,
-        preferences: preferences.isSuccess() ? preferences.value : null,
-      }
+      data: result.value,
     });
   } catch (err) {
     next(err);

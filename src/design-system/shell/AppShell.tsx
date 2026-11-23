@@ -8,7 +8,6 @@ import { CommandPalette } from './CommandPalette';
 import { ToastProvider } from '../components/Toast';
 import { ThemeProvider } from '../ThemeProvider';
 import { cn } from '../tokens';
-import { TrialCountdownBanner } from '../billing/TrialCountdownBanner';
 
 export interface AppShellProps {
   currentPath?: string;
@@ -50,7 +49,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (currentPath.includes('/v3/workout')) return 'WORKOUT';
     if (currentPath.includes('/v3/nutrition')) return 'NUTRITION';
     if (currentPath.includes('/v3/progress')) return 'PROGRESS';
-    if (currentPath.includes('/v3/billing')) return 'MEMBERSHIP';
     if (currentPath.includes('/v3/profile')) return 'PROFILE';
     if (currentPath.includes('/v3/members')) return 'MEMBERS';
     if (currentPath.includes('/v3/trainers')) return 'TRAINERS';
@@ -90,9 +88,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                 currentPageTitle={currentPageTitle}
               />
-
-              {/* Sub-Header Trial & Billing Status Notification Layer */}
-              <TrialCountdownBanner />
 
               {/* Page Content & Right Context Panel */}
               <div className={cn("flex-1 flex min-w-0", currentPath.includes('/v3/coach') && "h-full overflow-hidden")}>

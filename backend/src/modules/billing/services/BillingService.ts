@@ -1,432 +1,478 @@
-import { SubscriptionRepository } from '../repositories/SubscriptionRepository';
+import { createHash, randomUUID } from 'node:crypto';
+import { BillingEvent, CheckoutChangedError, SubscriptionRepository } from '../repositories/SubscriptionRepository';
 import {
-  Subscription,
-  Invoice,
-  SubscriptionTier,
-  BillingInterval,
-  TIER_LIMITS,
-  RazorpayWebhookPayloadSchema,
-  PaidSubscriptionTier,
+  BillingInterval, ConsumerCheckout, Invoice, PaidSubscriptionTier, ProviderPaymentId, ProviderSubscriptionId, RazorpayEventId,
+  ProviderTimestamp, RazorpayDisputeSchema, RazorpayRefundSchema, RazorpaySubscription, RazorpaySubscriptionState,
+  RazorpayWebhookPayloadSchema, Subscription, TIER_LIMITS,
+  VerifiedCharge, VerifyRazorpayPaymentDTOType,
 } from '../domain/BillingSchemas';
-import { RazorpayProvider, RAZORPAY_PRICING, STRIVA_PRICING } from '../providers/RazorpayProvider';
-import { CheckoutSessionResult } from '../providers/IPaymentProvider';
-import { EntitlementService, EntitlementResult, UserIdentityContext } from './EntitlementService';
+import { RazorpayProvider } from '../providers/RazorpayProvider';
+import { CheckoutSessionResult, IPaymentProvider, ProviderDispute } from '../providers/IPaymentProvider';
+import { EntitlementService, UserIdentityContext } from './EntitlementService';
+import { ConsumerReversalService } from './ConsumerReversalService';
 import { Result, ok, fail } from '@shared/core/Result';
-import { AppError, ValidationError } from '@errors/AppError';
+import { AppError, ConflictError, DatabaseError, NotFoundError, PublicAppError, ValidationError } from '@errors/AppError';
 import { logger } from '@logger/index';
+import { assertConsumerBillingEnabled, getProductMode, isFreeMvp, MVP_LIMITS } from '../../../config/productMode';
+
+const lifecycleEvents = new Set([
+  'subscription.authenticated', 'subscription.activated', 'subscription.charged', 'subscription.pending',
+  'subscription.halted', 'subscription.paused', 'subscription.resumed', 'subscription.cancelled',
+  'subscription.completed', 'subscription.expired', 'subscription.updated',
+]);
+const terminalStates = new Set(['cancelled', 'completed', 'expired']);
+const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const billingError = (error: unknown) => error instanceof AppError
+  ? error : new DatabaseError('Unable to complete consumer billing operation');
 
 export class BillingService {
-  private readonly razorpayProvider: RazorpayProvider;
-  private readonly entitlementService: EntitlementService;
+  private readonly reversals: ConsumerReversalService;
 
   constructor(
     private readonly repo: SubscriptionRepository,
-    razorpayProvider?: RazorpayProvider,
-    entitlementService?: EntitlementService
+    private readonly razorpayProvider: IPaymentProvider = new RazorpayProvider(),
+    private readonly entitlementService = new EntitlementService(repo),
   ) {
-    this.razorpayProvider = razorpayProvider || new RazorpayProvider();
-    this.entitlementService = entitlementService || new EntitlementService(this.repo);
+    this.reversals = new ConsumerReversalService(repo, razorpayProvider);
   }
 
-  /**
-   * Safe status endpoint for authenticated members.
-   * Resolves authoritative entitlement and non-sensitive billing details without mutating the database.
-   */
   public async getSubscriptionStatus(
     userId: string,
-    userContext?: UserIdentityContext
-  ): Promise<Result<{
-    entitlement: EntitlementResult;
-    subscription: Partial<Subscription>;
-    limits: typeof TIER_LIMITS.free;
-    state: string;
-    hasAccess: boolean;
-    daysRemaining: number;
-    trialEndsAt: string | null;
-    currentPeriodEnd: string | null;
-    tier: string;
-    status: string;
-    cancelAtPeriodEnd: boolean;
-  }, AppError>> {
-    try {
-      const context: UserIdentityContext = userContext || { id: userId, role: 'Member' };
-      const entitlement = await this.entitlementService.getEntitlement(context);
-
-      // 1. Sandbox isolation: Demo User bypasses real billing lookups
-      if (context.email === 'demo@sweatfix.com' || context.role === 'Demo User') {
-        return ok({
-          entitlement,
-          subscription: {
-            tier: 'pro',
-            interval: 'monthly',
-            status: 'active',
-            current_period_start: new Date().toISOString(),
-            current_period_end: new Date(Date.now() + 365 * 86400000).toISOString(),
-            cancel_at_period_end: false,
-            trial_started_at: null,
-            trial_ends_at: null,
-          },
-          limits: TIER_LIMITS.pro,
-          state: 'DEMO',
-          hasAccess: true,
-          daysRemaining: 999,
-          trialEndsAt: null,
-          currentPeriodEnd: null,
-          tier: 'pro',
-          status: 'active',
-          cancelAtPeriodEnd: false,
-        });
-      }
-
-      const subRes = await this.repo.findSubscriptionByUserId(userId);
-      const subscription = subRes && typeof subRes.isSuccess === 'function' && subRes.isSuccess() ? subRes.value : null;
-
-      const tier = (subscription?.tier || entitlement.tier || 'free') as SubscriptionTier;
-      const limits = TIER_LIMITS[tier] || TIER_LIMITS.free;
-
-      const safeSubscription: Partial<Subscription> = subscription
-        ? {
-            tier: subscription.tier,
-            interval: subscription.interval,
-            status: subscription.status,
-            current_period_start: subscription.current_period_start,
-            current_period_end: subscription.current_period_end,
-            cancel_at_period_end: subscription.cancel_at_period_end,
-            trial_started_at: subscription.trial_started_at || null,
-            trial_ends_at: subscription.trial_ends_at || null,
-          }
-        : {
-            tier,
-            interval: 'monthly',
-            status: entitlement.state === 'TRIAL' ? 'trialing' : (entitlement.state === 'ACTIVE' ? 'active' : 'incomplete'),
-            current_period_start: new Date().toISOString(),
-            current_period_end: entitlement.currentPeriodEnd || new Date(Date.now() + 14 * 86400000).toISOString(),
-            cancel_at_period_end: false,
-            trial_started_at: null,
-            trial_ends_at: entitlement.trialEndsAt || null,
-          };
-
+    context: UserIdentityContext = { id: userId },
+    readRepository = this.repo,
+  ) {
+    const identityDecision = this.entitlementService.evaluateSubscription(null, context);
+    // Access is independent of billing storage, including missing rows and billing outages.
+    // Historical invoices remain available through the separate authenticated read endpoint.
+    if (isFreeMvp()) {
       return ok({
-        entitlement,
-        subscription: safeSubscription,
-        limits,
-        state: entitlement.state,
-        hasAccess: entitlement.hasAccess,
-        daysRemaining: entitlement.daysRemaining ?? 0,
-        trialEndsAt: entitlement.trialEndsAt ?? safeSubscription.trial_ends_at ?? null,
-        currentPeriodEnd: entitlement.currentPeriodEnd ?? safeSubscription.current_period_end ?? null,
-        tier: safeSubscription.tier || 'free',
-        status: safeSubscription.status || 'incomplete',
-        cancelAtPeriodEnd: safeSubscription.cancel_at_period_end ?? false,
+        productMode: getProductMode(), consumerBillingEnabled: false,
+        hasVerifiedPaidAccess: false, entitlement: identityDecision, subscription: null,
+        limits: MVP_LIMITS, state: identityDecision.state, hasAccess: identityDecision.hasAccess,
+        daysRemaining: 0, trialEndsAt: null, currentPeriodEnd: null,
+        tier: 'free', status: 'mvp_free', cancelAtPeriodEnd: false,
       });
-    } catch (err: any) {
-      logger.error({ err, userId }, '[BillingService] Exception retrieving subscription status');
-      return fail(new AppError(err.message, 500));
     }
-  }
-
-  public async createCheckoutSession(
-    userId: string,
-    tier: SubscriptionTier,
-    interval: BillingInterval = 'monthly',
-    successUrl?: string,
-    cancelUrl?: string
-  ): Promise<Result<{ url: string; sessionId: string }, AppError>> {
-    const fakeSessionId = `cs_test_${Date.now()}_${userId.slice(0, 8)}`;
-    const redirectUrl = successUrl
-      ? `${successUrl}?session_id=${fakeSessionId}&tier=${tier}&interval=${interval}`
-      : `/checkout/success?session_id=${fakeSessionId}&tier=${tier}&interval=${interval}`;
+    const subResult = identityDecision.isDemo ? ok(null) : await readRepository.findSubscriptionByUserId(userId);
+    if (subResult.isFailure()) return fail(subResult.error);
+    const sub = subResult.value;
+    const entitlement = sub ? this.entitlementService.evaluateSubscription(sub, context) : identityDecision;
+    const tier = entitlement.isDemo ? 'pro' : entitlement.hasAccess ? sub?.tier ?? 'free' : 'free';
+    const status = sub?.status ?? 'incomplete';
+    const paidDecision = this.entitlementService.evaluateSubscription(sub, { id: userId });
+    const hasVerifiedPaidAccess = Boolean(sub?.verified_paid_at && paidDecision.hasAccess && paidDecision.state !== 'TRIAL');
+    const useCoverageEnd = (sub?.paid_coverage !== undefined && status !== 'trialing') || sub?.razorpay_state === 'cancelled';
+    const coverageEnd = useCoverageEnd
+      ? paidDecision.currentPeriodEnd ?? null : sub?.current_period_end ?? null;
 
     return ok({
-      url: redirectUrl,
-      sessionId: fakeSessionId,
+      productMode: getProductMode(), consumerBillingEnabled: true,
+      hasVerifiedPaidAccess,
+      entitlement,
+      subscription: {
+        tier: sub?.tier ?? tier,
+        interval: sub?.interval ?? 'monthly',
+        status,
+        current_period_start: sub?.current_period_start ?? null,
+        current_period_end: coverageEnd,
+        cancel_at_period_end: sub?.cancel_at_period_end ?? false,
+        trial_started_at: sub?.trial_started_at ?? null,
+        trial_ends_at: sub?.trial_ends_at ?? null,
+      },
+      limits: TIER_LIMITS[tier],
+      state: entitlement.state,
+      hasAccess: entitlement.hasAccess,
+      daysRemaining: entitlement.daysRemaining ?? 0,
+      trialEndsAt: sub?.trial_ends_at ?? null,
+      currentPeriodEnd: coverageEnd,
+      tier,
+      status,
+      cancelAtPeriodEnd: sub?.cancel_at_period_end ?? false,
     });
   }
 
-  /**
-   * Creates a Razorpay checkout subscription.
-   * Rejects client-side attempts to purchase free tiers.
-   * Protects sandbox demo users from creating real Razorpay checkout subscriptions.
-   */
   public async createRazorpayCheckout(
-    userId: string,
-    tier: SubscriptionTier = 'pro',
-    interval: BillingInterval = 'monthly',
-    userContext?: { email?: string; role?: string }
+    _userId: string,
+    _tier: PaidSubscriptionTier = 'pro',
+    _interval: BillingInterval = 'monthly',
+    _userContext?: Pick<UserIdentityContext, 'email' | 'role'>,
   ): Promise<Result<CheckoutSessionResult, AppError>> {
-    if (tier === 'free') {
-      return fail(new ValidationError('Checkout is only available for paid subscription tiers (pro, elite)'));
-    }
+    return fail(new PublicAppError('BILLING_RETIRED', 'Razorpay mandate setup is no longer available.', 410));
+  }
 
-    if (
-      userId === 'usr-demo-1' ||
-      userContext?.email === 'demo@sweatfix.com' ||
-      userContext?.role === 'Demo User'
-    ) {
-      return fail(new ValidationError('Demo users operate in sandbox mode and cannot create real Razorpay checkout sessions'));
-    }
-
+  public async verifyRazorpayPayment(userId: string, payload: VerifyRazorpayPaymentDTOType): Promise<Result<{ verified: true }, AppError>> {
     try {
-      const checkoutResult = await this.razorpayProvider.createSubscription(userId, tier, interval);
-      return ok(checkoutResult);
-    } catch (err: any) {
-      return fail(new AppError(err.message, 500));
+      assertConsumerBillingEnabled();
+      const checkout = await this.repo.findCheckout({
+        checkoutId: payload.checkout_id, providerId: payload.razorpay_subscription_id, userId,
+      });
+      if (!checkout?.provider_subscription_id) throw new NotFoundError('Checkout not found for this account');
+      if ((payload.interval && payload.interval !== checkout.interval) || (payload.tier && payload.tier !== checkout.tier)) {
+        throw new ValidationError('Checkout selection does not match the stored plan');
+      }
+
+      this.razorpayProvider.assertCredentials(checkout.mode);
+      const paymentId = payload.razorpay_payment_id;
+      const subscriptionId = checkout.provider_subscription_id;
+      if (!this.razorpayProvider.verifyPaymentSignature(paymentId, subscriptionId, payload.razorpay_signature)) {
+        throw new ValidationError('Invalid Razorpay payment signature');
+      }
+
+      const event = this.internalEvent('checkout.verified', `${checkout.id}:${paymentId}`);
+      await this.processEvent(event, async () => {
+        const evidence = await this.razorpayProvider.getPaymentInvoice(paymentId);
+        return this.applySnapshot(event, subscriptionId, this.razorpayProvider.verifyCharge(checkout, evidence));
+      });
+      return ok({ verified: true });
+    } catch (error) {
+      return fail(billingError(error));
     }
   }
 
-  /**
-   * Verifies Razorpay checkout completion using constant-time cryptographic HMAC verification.
-   * Authoritatively activates subscription only upon valid signature.
-   */
-  public async verifyRazorpayPayment(
-    userId: string,
-    payload: {
-      razorpay_payment_id: string;
-      razorpay_subscription_id: string;
-      razorpay_signature: string;
-      tier: PaidSubscriptionTier;
-      interval: BillingInterval;
-    }
-  ): Promise<Result<Subscription, AppError>> {
-    const isValid = this.razorpayProvider.verifyPaymentSignature(
-      payload.razorpay_payment_id,
-      payload.razorpay_subscription_id,
-      payload.razorpay_signature
-    );
-
-    if (!isValid) {
-      logger.warn({ userId, paymentId: payload.razorpay_payment_id }, '[BillingService] Payment signature verification failed');
-      return fail(new ValidationError('Invalid Razorpay payment signature'));
-    }
-
-    // Server-computed period dates (never trust client dates)
-    const now = new Date();
-    const currentPeriodStart = now.toISOString();
-    const durationDays = payload.interval === 'yearly' ? 365 : 30;
-    const currentPeriodEnd = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000).toISOString();
-
-    // Idempotent audit entry for client-verified payments
-    const eventId = `pay_verify_${payload.razorpay_payment_id}`;
-    await this.repo.recordPaymentEvent(eventId, 'payment.verified', payload);
-
-    // Authoritative state update
-    const updateRes = await this.repo.upsertSubscription(userId, {
-      tier: payload.tier,
-      interval: payload.interval,
-      status: 'active',
-      provider: 'razorpay',
-      razorpay_subscription_id: payload.razorpay_subscription_id,
-      razorpay_payment_id: payload.razorpay_payment_id,
-      stripe_subscription_id: payload.razorpay_subscription_id, // preserve legacy compat
-      stripe_customer_id: `rzp_cust_${userId.slice(0, 8)}`,
-      current_period_start: currentPeriodStart,
-      current_period_end: currentPeriodEnd,
-      cancel_at_period_end: false,
-      canceled_at: null,
-    });
-
-    if (updateRes.isFailure()) return updateRes;
-
-    // Record invoice
-    const amountInRupees = STRIVA_PRICING[payload.interval] || 799;
-    await this.repo.createInvoice({
-      user_id: userId,
-      subscription_id: updateRes.value.id,
-      stripe_invoice_id: payload.razorpay_payment_id,
-      amount_paid: amountInRupees,
-      currency: 'inr',
-      status: 'paid',
-      paid_at: currentPeriodStart,
-    });
-
-    logger.info({ userId, tier: payload.tier, interval: payload.interval }, '[BillingService] Razorpay payment verified and activated');
-    return updateRes;
-  }
-
-  /**
-   * Authoritative asynchronous synchronization for Razorpay webhooks.
-   * Requires exact rawBody, validates HMAC signature, enforces idempotency, and updates billing records safely.
-   */
   public async handleRazorpayWebhook(
-    rawBody: string,
+    rawBody: Buffer | string,
     signature: string,
-    payload: any
+    eventHeader: unknown,
   ): Promise<Result<{ processed: boolean; reason?: string }, AppError>> {
-    if (!rawBody || typeof rawBody !== 'string') {
-      return fail(new ValidationError('Missing raw request body for webhook signature verification'));
-    }
-
-    if (!signature) {
-      return fail(new ValidationError('Missing Razorpay webhook signature'));
-    }
-
-    // 1. Cryptographic HMAC SHA256 Signature Verification (fails closed if secret missing or signature invalid)
-    const isValidSig = this.razorpayProvider.verifyWebhookSignature(rawBody, signature);
-    if (!isValidSig) {
-      logger.warn({ signature }, '[BillingService] Webhook rejected: Invalid HMAC signature');
-      return fail(new ValidationError('Invalid Razorpay webhook signature'));
-    }
-
-    // 3. Validate Webhook Event Schema
-    const parsed = RazorpayWebhookPayloadSchema.safeParse(payload);
-    if (!parsed.success) {
-      logger.warn({ error: parsed.error }, '[BillingService] Malformed Razorpay webhook payload structure');
-      return fail(new ValidationError('Malformed Razorpay webhook payload'));
-    }
-
-    const eventData = parsed.data;
-    const eventType = eventData.event;
-    const subEntity = eventData.payload?.subscription?.entity;
-    const payEntity = eventData.payload?.payment?.entity;
-
-    const subId: string | undefined = subEntity?.id;
-    const payId: string | undefined = payEntity?.id;
-
-    // 4. Resolve Deterministic Event Identifier for Idempotency
-    const eventId: string | undefined =
-      eventData.event_id ||
-      (eventData.id && typeof eventData.id === 'string' && eventData.id.startsWith('evt_') ? eventData.id : undefined) ||
-      (payId ? `${eventType}_${payId}` : undefined) ||
-      (subId ? `${eventType}_${subId}_${eventData.created_at || ''}` : undefined);
-
-    if (!eventId) {
-      logger.warn({ eventType }, '[BillingService] Webhook rejected: Unable to determine unique event identifier');
-      return fail(new ValidationError('Unable to determine unique event identifier'));
-    }
-
-    // 5. Idempotency Check & Atomic Audit Store
-    const eventRes = await this.repo.recordPaymentEvent(eventId, eventType, payload);
-    if (eventRes.isFailure()) return fail(eventRes.error);
-    if (!eventRes.value) {
-      logger.info({ eventId, eventType }, '[BillingService] Idempotency hit: Webhook event already processed');
-      return ok({ processed: false, reason: 'IDEMPOTENT_DUPLICATE' });
-    }
-
-    // 6. Resolve Target Member Identity
-    let targetUserId: string | undefined =
-      subEntity?.notes?.user_id ||
-      payEntity?.notes?.user_id ||
-      (payload as any).user_id;
-
-    if (!targetUserId && subId) {
-      const existingSub = await this.repo.findSubscriptionByRazorpaySubId(subId);
-      if (existingSub.isSuccess() && existingSub.value) {
-        targetUserId = existingSub.value.user_id;
+    try {
+      assertConsumerBillingEnabled();
+      if (!this.razorpayProvider.hasWebhookSecret()) throw new AppError('Razorpay webhook is unconfigured', 503);
+      if (!this.razorpayProvider.verifyWebhookSignature(rawBody, signature)) {
+        throw new ValidationError('Invalid Razorpay webhook signature');
       }
-    }
-
-    if (!targetUserId) {
-      logger.warn({ eventId, eventType, subId, payId }, '[BillingService] Webhook received without resolvable user_id');
-      return ok({ processed: false, reason: 'USER_NOT_FOUND' });
-    }
-
-    // 7. Process Supported Razorpay Event Types
-    if (
-      eventType === 'subscription.activated' ||
-      eventType === 'subscription.charged' ||
-      eventType === 'payment.captured'
-    ) {
-      const tier: SubscriptionTier = (subEntity?.notes?.tier as SubscriptionTier) || 'pro';
-      const interval: BillingInterval = (subEntity?.notes?.interval as BillingInterval) || 'monthly';
-
-      const periodStart = subEntity?.current_start
-        ? new Date(subEntity.current_start * 1000).toISOString()
-        : new Date().toISOString();
-      const periodEnd = subEntity?.current_end
-        ? new Date(subEntity.current_end * 1000).toISOString()
-        : new Date(Date.now() + (interval === 'yearly' ? 365 : 30) * 24 * 60 * 60 * 1000).toISOString();
-
-      const upsertRes = await this.repo.upsertSubscription(targetUserId, {
-        tier,
-        interval,
-        status: 'active',
-        provider: 'razorpay',
-        razorpay_subscription_id: subId || undefined,
-        razorpay_payment_id: payId || undefined,
-        razorpay_customer_id: subEntity?.customer_id || undefined,
-        stripe_subscription_id: subId || undefined, // legacy compat
-        current_period_start: periodStart,
-        current_period_end: periodEnd,
-        cancel_at_period_end: false,
-        canceled_at: null,
-      });
-
-      // Persist invoice
-      if (payEntity && typeof payEntity.amount === 'number') {
-        await this.repo.createInvoice({
-          user_id: targetUserId,
-          subscription_id: upsertRes.isSuccess() ? upsertRes.value.id : undefined,
-          stripe_invoice_id: payId || undefined,
-          amount_paid: payEntity.amount / 100, // paise to rupees
-          currency: (payEntity.currency || 'inr').toLowerCase(),
-          status: 'paid',
-          paid_at: periodStart,
-        });
+      const eventId = RazorpayEventId.safeParse(eventHeader);
+      if (!eventId.success) throw new ValidationError('Missing or invalid Razorpay event ID header');
+      let body: unknown;
+      try {
+        body = JSON.parse(rawBody.toString());
+      } catch {
+        throw new ValidationError('Invalid Razorpay webhook JSON');
       }
 
-      logger.info({ userId: targetUserId, eventType, tier }, '[BillingService] Synchronized active subscription from Razorpay webhook');
-    } else if (eventType === 'payment.failed') {
-      await this.repo.upsertSubscription(targetUserId, {
-        status: 'past_due',
-      });
-      logger.warn({ userId: targetUserId, eventType }, '[BillingService] Marked subscription past_due from Razorpay payment.failed');
-    } else if (eventType === 'subscription.cancelled') {
-      await this.repo.upsertSubscription(targetUserId, {
-        status: 'canceled',
-        cancel_at_period_end: true,
-        canceled_at: new Date().toISOString(),
-      });
-      logger.info({ userId: targetUserId, eventType }, '[BillingService] Marked subscription canceled from Razorpay webhook');
-    } else if (eventType === 'subscription.halted' || eventType === 'subscription.paused') {
-      await this.repo.upsertSubscription(targetUserId, {
-        status: 'past_due',
-      });
-      logger.warn({ userId: targetUserId, eventType }, '[BillingService] Marked subscription past_due from Razorpay subscription.halted');
-    } else {
-      logger.info({ eventType }, '[BillingService] Acknowledged unhandled webhook event type without state mutation');
-      return ok({ processed: false, reason: `UNHANDLED_EVENT_${eventType}` });
-    }
+      const validated = RazorpayWebhookPayloadSchema.safeParse(body);
+      if (!validated.success) throw new ValidationError('Malformed Razorpay webhook payload');
+      const data = validated.data;
+      const account = process.env.RAZORPAY_ACCOUNT_ID?.trim();
+      if (!account) throw new AppError('Razorpay webhook account is unconfigured', 503);
+      if (data.account_id !== account) throw new ValidationError('Unexpected Razorpay webhook account');
 
-    return ok({ processed: true });
+      const subscriptionId = data.payload.subscription?.entity.id;
+      const paymentId = data.payload.payment?.entity.id;
+      const refund = data.event.startsWith('refund.');
+      const dispute = data.event.startsWith('payment.dispute.');
+      const reversal = refund ? RazorpayRefundSchema.safeParse(data.payload.refund?.entity)
+        : dispute ? RazorpayDisputeSchema.safeParse(data.payload.dispute?.entity) : null;
+      const timestamp = ProviderTimestamp.safeParse(data.created_at);
+      const occurredAt = timestamp.success && timestamp.data * 1000 <= Date.now() + 300_000
+        ? new Date(timestamp.data * 1000).toISOString() : null;
+      if (!reversal && !occurredAt) throw new ValidationError('Invalid Razorpay event timestamp');
+      const event: BillingEvent = {
+        id: `razorpay:${this.razorpayProvider.getMode()}:${account}:${eventId.data}`,
+        type: data.event,
+        digest: sha256(rawBody),
+        occurredAt,
+        payload: {
+          accountId: account, mode: this.razorpayProvider.getMode(), subscriptionId, paymentId,
+          createdAt: typeof data.created_at === 'number' ? data.created_at : null,
+          signedSubscriptionState: data.payload.subscription?.entity.status,
+          signedSubscriptionEndedAt: data.payload.subscription?.entity.ended_at,
+        },
+      };
+      if (reversal) {
+        const facts = reversal.data;
+        const rawEntity = (refund ? data.payload.refund?.entity : data.payload.dispute?.entity) as
+          { processed_at?: unknown; resolved_at?: unknown } | null | undefined;
+        const signedResolution = refund ? rawEntity?.processed_at : rawEntity?.resolved_at;
+        event.payload = {
+          ...event.payload,
+          paymentId: facts?.payment_id ?? paymentId,
+          reversalId: facts?.id,
+          reversalStatus: facts?.status,
+          amountPaise: facts?.amount,
+          currency: facts?.currency,
+          reversalCreatedAt: facts?.created_at,
+          signedResolutionAt: typeof signedResolution === 'number' ? signedResolution : null,
+          evidenceIssue: !facts ? 'UNRECOGNIZED_REVERSAL_ENTITY'
+            : paymentId && paymentId !== facts.payment_id ? 'PAYMENT_ID_MISMATCH' : undefined,
+        };
+      }
+
+      const outcome = await this.processEvent(event, async () => {
+        if (reversal) return this.reversals.process(event);
+        const isPaymentEvent = data.event === 'payment.captured' || data.event === 'payment.failed';
+        if (!isPaymentEvent && !lifecycleEvents.has(data.event)) {
+          return this.repo.applyEvent(event, { ignoreReason: 'UNHANDLED_EVENT' });
+        }
+        const needsCharge = data.event === 'subscription.charged' || data.event === 'payment.captured';
+        if ((needsCharge || isPaymentEvent) && !paymentId) throw new ValidationError('Razorpay event is missing a payment ID');
+
+        const evidence = (needsCharge || isPaymentEvent) && paymentId
+          ? await this.razorpayProvider.getPaymentInvoice(paymentId)
+          : null;
+        const invoiceSubscriptionId = evidence?.invoice?.subscription_id;
+        if (subscriptionId && invoiceSubscriptionId && subscriptionId !== invoiceSubscriptionId) {
+          throw new ConflictError('Webhook payment and subscription disagree');
+        }
+        const boundId = subscriptionId ?? invoiceSubscriptionId;
+        if (!boundId) {
+          if (isPaymentEvent && evidence?.invoice && !invoiceSubscriptionId) {
+            return this.repo.applyEvent(event, { ignoreReason: 'NON_SUBSCRIPTION_PAYMENT' });
+          }
+          throw new ConflictError('Razorpay event has no verifiable subscription relationship');
+        }
+        const checkout = await this.resolveWebhookCheckout(boundId);
+        const charge = needsCharge && evidence ? this.razorpayProvider.verifyCharge(checkout, evidence) : null;
+        return this.applySnapshot(event, boundId, charge, data.payload.subscription?.entity);
+      });
+      if (outcome === 'APPLIED') return ok({ processed: true });
+      const processed = reversal !== null && !['RECONCILIATION_REQUIRED', 'DUPLICATE', 'SUPERSEDED'].includes(outcome);
+      return ok({ processed, reason: outcome });
+    } catch (error) {
+      return fail(billingError(error));
+    }
   }
 
-  public async cancelSubscription(userId: string): Promise<Result<Subscription, AppError>> {
-    const subRes = await this.repo.getByUserId(userId);
-    if (subRes.isFailure()) return fail(subRes.error);
+  public listReversalReviews(offset: number, limit: number) {
+    return this.repo.listReversalReviews(offset, limit);
+  }
 
-    const subscription = subRes.value;
-    const subId = subscription.razorpay_subscription_id || subscription.stripe_subscription_id;
+  public async reviewReversal(eventId: string, operator: { id: string; reason: string; dismiss: boolean }) {
+    const event = await this.repo.findReversalEvent(eventId);
+    if (!event) throw new NotFoundError('Reversal event not found');
+    return operator.dismiss ? this.repo.applyReversal(event, {}, operator) : this.reversals.process(event, operator);
+  }
 
-    if (subId && subId.startsWith('sub_')) {
-      const razorpaySuccess = await this.razorpayProvider.cancelSubscription(subId, true);
-      if (!razorpaySuccess) {
-        logger.error({ userId, subId }, '[BillingService] Razorpay cancellation request failed');
-        return fail(new AppError('Razorpay subscription cancellation API request failed', 500));
-      }
-    }
-
-    return this.repo.upsertSubscription(userId, {
-      cancel_at_period_end: true,
-      canceled_at: new Date().toISOString(),
+  /** Operator reconciliation uses the same invoice verification and transaction as webhook processing. */
+  public async reconcileSubscription(userId: string, providerId: string): Promise<void> {
+    assertConsumerBillingEnabled();
+    const subscription = await this.repo.findLegacySubscription(providerId);
+    if (subscription?.user_id !== userId) throw new NotFoundError('Subscription is not bound to the requested account');
+    const review = await this.inspectReconciliation(subscription, await this.razorpayProvider.listDisputes());
+    if (!review.qualifies || !review.charge) throw new ConflictError('Subscription requires reconciliation review');
+    const checkout = await this.resolveWebhookCheckout(providerId);
+    this.razorpayProvider.assertCredentials(checkout.mode);
+    if (checkout.user_id !== userId) throw new ConflictError('Checkout and account ownership disagree');
+    const paymentId = review.charge.paymentId;
+    const event = this.internalEvent('subscription.reconciled', `${checkout.id}:${paymentId}`);
+    await this.processEvent(event, async () => {
+      const evidence = await this.razorpayProvider.getPaymentInvoice(paymentId);
+      return this.applySnapshot(event, providerId, this.razorpayProvider.verifyCharge(checkout, evidence));
     });
   }
 
-  public async getInvoices(userId: string): Promise<Result<Invoice[], AppError>> {
-    return this.repo.getInvoices(userId);
+  /** Evidence-only inspection. Every repository and provider operation here is a read. */
+  public async inspectReconciliation(subscription: Subscription, disputes: ProviderDispute[] | null) {
+    const providerId = subscription.razorpay_subscription_id;
+    const issues: string[] = [];
+    const report = {
+      userId: subscription.user_id, subscriptionId: providerId, localTier: subscription.tier,
+      localVerifiedPaidAt: subscription.verified_paid_at ?? null,
+      providerState: null as RazorpaySubscriptionState | null, planId: null as string | null,
+      expectedPlanId: null as string | null,
+      paidPaymentIds: [] as string[], refunds: [] as Array<{ paymentId: string; amountPaise: number }>,
+      receipts: [] as Array<{
+        paymentId: string; invoiceId: string | null; paymentStatus: string; invoiceStatus: string | null;
+        billingStart: number | null; billingEnd: number | null; amountPaise: number; currency: string;
+      }>,
+      disputes: [] as ProviderDispute[], reversalReviewEventIds: [] as string[],
+      charge: null as VerifiedCharge | null, issues, qualifies: false,
+    };
+    if (!providerId || !ProviderSubscriptionId.safeParse(providerId).success || subscription.provider !== 'razorpay') {
+      issues.push('INVALID_LOCAL_SUBSCRIPTION_BINDING');
+      return report;
+    }
+
+    const [provider, plan, checkout, paymentIds] = await Promise.all([
+      this.razorpayProvider.getSubscription(providerId).catch(() => { issues.push('PROVIDER_SUBSCRIPTION_UNAVAILABLE'); return null; }),
+      this.razorpayProvider.resolvePlan(subscription.interval).catch(() => { issues.push('CONFIGURED_PLAN_UNAVAILABLE_OR_INVALID'); return null; }),
+      this.repo.findCheckout({ providerId }),
+      this.razorpayProvider.paidPaymentIds(providerId).catch(() => { issues.push('PROVIDER_INVOICE_LIST_UNAVAILABLE'); return []; }),
+    ]);
+    report.providerState = provider?.status ?? null;
+    report.planId = provider?.plan_id ?? null;
+    report.expectedPlanId = plan?.planId ?? null;
+    if (subscription.tier === 'free') issues.push('LOCAL_TIER_NOT_PAID');
+    if (provider && !provider.notes?.user_id) issues.push('PROVIDER_OWNER_NOTE_MISSING');
+    if (provider?.notes?.user_id && provider.notes.user_id !== subscription.user_id) issues.push('PROVIDER_OWNER_NOTE_MISMATCH');
+    if (provider && plan && provider.plan_id !== plan.planId) issues.push('PROVIDER_PLAN_MISMATCH');
+    if (checkout && (checkout.user_id !== subscription.user_id || checkout.interval !== subscription.interval ||
+        checkout.mode !== this.razorpayProvider.getMode() || checkout.plan_id !== provider?.plan_id ||
+        checkout.total_count !== provider?.total_count || (provider?.notes?.checkout_id && provider.notes.checkout_id !== checkout.id))) {
+      issues.push('EXISTING_CHECKOUT_BINDING_MISMATCH');
+    }
+    if (!checkout && provider?.notes?.checkout_id) {
+      const pending = await this.repo.findCheckout({ checkoutId: provider.notes.checkout_id });
+      if (!pending || pending.user_id !== subscription.user_id || pending.state !== 'creating' ||
+          pending.plan_id !== provider.plan_id || pending.interval !== subscription.interval ||
+          pending.mode !== this.razorpayProvider.getMode() || pending.total_count !== provider.total_count) {
+        issues.push('PROVIDER_CHECKOUT_NOTE_MISMATCH');
+      }
+    }
+    if (provider && (provider.paid_count < 1 || ['created', 'authenticated'].includes(provider.status))) {
+      issues.push('PROVIDER_CHARGE_NOT_CONFIRMED');
+    }
+    if (provider?.status === 'cancelled' && (!provider.ended_at || provider.ended_at * 1000 > Date.now() ||
+        (provider.created_at && provider.ended_at < provider.created_at))) issues.push('PROVIDER_CANCELLATION_END_UNCONFIRMED');
+
+    report.paidPaymentIds = paymentIds;
+    const paymentIdSet = new Set([...paymentIds, subscription.razorpay_payment_id]);
+    report.disputes = (disputes ?? []).filter(({ payment_id }) => paymentIdSet.has(payment_id));
+    if (!disputes) issues.push('PROVIDER_DISPUTE_LIST_UNAVAILABLE');
+    if (report.disputes.length) issues.push('PROVIDER_DISPUTE_REVIEW_REQUIRED');
+    const validPaymentIds = [...paymentIdSet].filter((id): id is string => ProviderPaymentId.safeParse(id).success);
+    const reviews = await this.repo.findReversalReviews(providerId, validPaymentIds);
+    report.reversalReviewEventIds = reviews.map(({ event_id }) => event_id);
+    if (reviews.length) issues.push('SIGNED_REVERSAL_REVIEW_REQUIRED');
+    if (!paymentIds.length) issues.push('MATCHING_PAID_INVOICE_MISSING');
+    for (const paymentId of paymentIds) {
+      try {
+        const evidence = await this.razorpayProvider.getPaymentInvoice(paymentId);
+        report.receipts.push({
+          paymentId, invoiceId: evidence.invoice?.id ?? null, paymentStatus: evidence.payment.status,
+          invoiceStatus: evidence.invoice?.status ?? null, billingStart: evidence.invoice?.billing_start ?? null,
+          billingEnd: evidence.invoice?.billing_end ?? null, amountPaise: evidence.payment.amount,
+          currency: evidence.payment.currency,
+        });
+        if (evidence.payment.amount_refunded > 0) {
+          report.refunds.push({ paymentId, amountPaise: evidence.payment.amount_refunded });
+        }
+        if (!evidence.invoice || evidence.invoice.subscription_id !== providerId || evidence.invoice.payment_id !== paymentId) {
+          issues.push(`INVOICE_PAYMENT_BINDING_MISMATCH:${paymentId}`);
+        }
+        if (plan && paymentId === paymentIds[0]) {
+          report.charge = this.razorpayProvider.verifyCharge({
+            provider_subscription_id: providerId, amount_paise: plan.amountPaise, currency: plan.currency,
+          }, evidence);
+        }
+      } catch {
+        issues.push(`PAYMENT_OR_INVOICE_UNVERIFIED:${paymentId}`);
+      }
+    }
+    if (report.refunds.length) issues.push('PROVIDER_REFUND_REVIEW_REQUIRED');
+    issues.sort();
+    report.qualifies = Boolean(report.charge && !issues.length);
+    return report;
   }
 
-  public async checkFeatureUsage(userId: string, featureKey: string): Promise<Result<{ allowed: boolean; remaining: number }, AppError>> {
-    const subRes = await this.repo.getByUserId(userId);
-    if (subRes.isFailure()) return fail(subRes.error);
-
-    const tier = subRes.value.tier;
-    const limits = TIER_LIMITS[tier] || TIER_LIMITS.free;
-    const limit = featureKey === 'ai_queries' ? limits.ai_queries_daily : limits.ai_plans_monthly;
-
-    return this.repo.checkAndUpdateFeatureUsage(userId, featureKey, limit);
+  public async cancelSubscription(userId: string, readRepository = this.repo): Promise<Result<Subscription, AppError>> {
+    try {
+      assertConsumerBillingEnabled();
+      const lookup = await readRepository.findSubscriptionByUserId(userId);
+      if (lookup.isFailure()) return fail(lookup.error);
+      const sub = lookup.value;
+      const providerId = sub?.razorpay_subscription_id;
+      if (!sub || !providerId) throw new NotFoundError('No Razorpay subscription to cancel');
+      if (sub.cancel_at_period_end) return ok(sub);
+      if (sub.razorpay_state && terminalStates.has(sub.razorpay_state)) {
+        throw new ConflictError('Subscription is already closed');
+      }
+      const checkout = await this.repo.findCheckout({ providerId, userId });
+      if (!checkout) throw new ConflictError('Subscription must be reconciled before cancellation');
+      this.razorpayProvider.assertCredentials(checkout.mode);
+      const provider = await this.razorpayProvider.cancelSubscription(providerId);
+      this.assertProviderBinding(checkout, provider);
+      if (terminalStates.has(provider.status)) {
+        const event = this.internalEvent(`subscription.${provider.status}`, `cancel:${checkout.id}`);
+        await this.processEvent(event, () => this.applySnapshot(event, providerId, null));
+        const updated = await readRepository.findSubscriptionByUserId(userId);
+        if (updated.isFailure()) return fail(updated.error);
+        if (updated.value?.razorpay_subscription_id !== providerId) throw new ConflictError('Subscription changed during cancellation');
+        return ok(updated.value);
+      }
+      return ok(await this.repo.scheduleCancellation(userId, providerId));
+    } catch (error) {
+      return fail(billingError(error));
+    }
   }
 
-  public async getAdminMetrics(): Promise<Result<any, AppError>> {
-    return this.repo.getAdminRevenueMetrics();
+  public getInvoices(userId: string, readRepository = this.repo): Promise<Result<Invoice[], AppError>> {
+    return readRepository.getInvoices(userId);
+  }
+
+  public getAdminMetrics(repository: SubscriptionRepository) {
+    return repository.getAdminRevenueMetrics();
+  }
+
+  private internalEvent(type: string, key: string): BillingEvent {
+    return { id: `razorpay:${type}:${key}`, type, digest: sha256(key), payload: { reference: key }, occurredAt: null };
+  }
+
+  private async processEvent(event: BillingEvent, apply: () => Promise<string>): Promise<string> {
+    if (await this.repo.beginEvent(event)) return 'DUPLICATE';
+    try {
+      return await apply();
+    } catch (error) {
+      try {
+        await this.repo.markEventFailed(event, billingError(error).message);
+      } catch {
+        logger.error({ eventId: event.id }, 'Unable to persist billing retry status');
+      }
+      throw error;
+    }
+  }
+
+  private async applySnapshot(event: BillingEvent, providerId: string, charge: VerifiedCharge | null,
+    signed?: { status?: RazorpaySubscriptionState; ended_at?: number | null }): Promise<string> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const checkout = await this.repo.findCheckout({ providerId });
+      if (!checkout) throw new ConflictError('Razorpay subscription is not bound to a consumer checkout');
+      this.razorpayProvider.assertCredentials(checkout.mode);
+      const provider = await this.razorpayProvider.getSubscription(providerId);
+      this.assertProviderBinding(checkout, provider);
+      const signedCancellation = event.type === 'subscription.cancelled' ||
+        (event.type === 'subscription.updated' && signed?.status === 'cancelled');
+      if (signedCancellation && signed?.ended_at && provider.status === 'cancelled' && provider.ended_at !== signed.ended_at) {
+        throw new AppError('Provider cancellation end time has not matched the signed event', 503);
+      }
+      if (provider.ended_at && provider.created_at && provider.ended_at < provider.created_at) {
+        throw new AppError('Provider termination precedes subscription creation', 503);
+      }
+      if (charge && (provider.paid_count < 1 || provider.status === 'created' || provider.status === 'authenticated')) {
+        throw new ConflictError('Razorpay has not confirmed the subscription charge');
+      }
+      try {
+        return await this.repo.applyEvent(event, {
+          checkout, providerState: provider.status, paidCount: provider.paid_count, charge,
+          endedAt: provider.ended_at ? new Date(provider.ended_at * 1000).toISOString() : null,
+          signedState: signed?.status ?? null,
+        });
+      } catch (error) {
+        if (!(error instanceof CheckoutChangedError)) throw error;
+      }
+    }
+    throw new AppError('Subscription changed during verification. Retry this request', 503);
+  }
+
+  private assertProviderBinding(checkout: ConsumerCheckout, provider: RazorpaySubscription): void {
+    if (checkout.provider_subscription_id !== provider.id || checkout.plan_id !== provider.plan_id ||
+        checkout.total_count !== provider.total_count) {
+      throw new ConflictError('Razorpay subscription does not match the stored checkout');
+    }
+  }
+
+  private async resolveWebhookCheckout(providerId: string): Promise<ConsumerCheckout> {
+    const known = await this.repo.findCheckout({ providerId });
+    if (known) return known;
+
+    const provider = await this.razorpayProvider.getSubscription(providerId);
+    if (provider.notes?.checkout_id) {
+      const pending = await this.repo.findCheckout({ checkoutId: provider.notes.checkout_id });
+      if (!pending || pending.user_id !== provider.notes.user_id ||
+          pending.plan_id !== provider.plan_id || pending.total_count !== provider.total_count) {
+        throw new ConflictError('Provider notes do not match the pending checkout');
+      }
+      this.razorpayProvider.assertCredentials(pending.mode);
+      if (pending.provider_subscription_id === providerId) return pending;
+      if (pending.state !== 'creating') throw new ConflictError('Checkout is already bound to another subscription');
+      return this.repo.bindCheckout(pending, providerId);
+    }
+
+    const legacy = await this.repo.findLegacySubscription(providerId);
+    if (!legacy || legacy.tier === 'free' || provider.notes?.user_id !== legacy.user_id) {
+      throw new ConflictError('Razorpay subscription has no verified consumer ownership binding');
+    }
+    const plan = await this.razorpayProvider.resolvePlan(legacy.interval);
+    if (provider.plan_id !== plan.planId) throw new ConflictError('Historical Razorpay plan does not match STRIVA pricing');
+    return this.repo.bindLegacyCheckout(randomUUID(), legacy, plan, provider.total_count);
   }
 }

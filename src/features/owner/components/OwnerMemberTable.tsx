@@ -24,13 +24,6 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
       .slice(0, 2);
   };
 
-  const getDaysRemaining = (endsAt: string | null) => {
-    if (!endsAt) return null;
-    const diffMs = new Date(endsAt).getTime() - Date.now();
-    const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    return days > 0 ? days : 0;
-  };
-
   if (isLoading) {
     return (
       <div className="w-full flex flex-col gap-2.5">
@@ -70,7 +63,6 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
           </thead>
           <tbody className="divide-y divide-white/[0.04] text-xs">
             {members.map((member) => {
-              const daysLeft = member.isTrial ? getDaysRemaining(member.trialEndsAt) : null;
               return (
                 <tr
                   key={member.id}
@@ -120,26 +112,19 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
                     </Badge>
                   </td>
 
-                  {/* Status & Trial */}
+                  {/* Status */}
                   <td className="py-3.5 px-4 whitespace-nowrap">
                     <div className="flex items-center gap-2">
                       <Badge
                         variant={
                           member.status === 'active'
                             ? 'success'
-                            : member.status === 'trial'
-                            ? 'warning'
                             : 'neutral'
                         }
                         size="sm"
                       >
-                        {member.status === 'trial' ? 'Trial' : member.status === 'active' ? 'Active' : 'Inactive'}
+                        {member.status === 'active' ? 'Active' : 'Inactive'}
                       </Badge>
-                      {member.isTrial && daysLeft !== null && (
-                        <span className="text-[10px] text-amber-400/90 font-medium">
-                          ({daysLeft}d left)
-                        </span>
-                      )}
                     </div>
                   </td>
 
@@ -188,7 +173,6 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
       {/* MOBILE CARDS VIEW (< 768px) */}
       <div className="md:hidden flex flex-col gap-3">
         {members.map((member) => {
-          const daysLeft = member.isTrial ? getDaysRemaining(member.trialEndsAt) : null;
           return (
             <div
               key={member.id}
@@ -240,19 +224,12 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
                     variant={
                       member.status === 'active'
                         ? 'success'
-                        : member.status === 'trial'
-                        ? 'warning'
                         : 'neutral'
                     }
                     size="sm"
                   >
-                    {member.status === 'trial' ? 'Trial' : member.status === 'active' ? 'Active' : 'Inactive'}
+                    {member.status === 'active' ? 'Active' : 'Inactive'}
                   </Badge>
-                  {member.isTrial && daysLeft !== null && (
-                    <span className="text-xs text-amber-400 font-semibold">
-                      {daysLeft}d left
-                    </span>
-                  )}
                 </div>
 
                 <span className="text-xs text-slate-400 whitespace-nowrap">

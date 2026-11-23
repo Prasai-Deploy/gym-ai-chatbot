@@ -4,7 +4,6 @@ import { NutritionService } from './services/NutritionService';
 import { NutritionRepository } from './repositories/NutritionRepository';
 import { supabaseAdmin } from '@database/supabase';
 import { requireAuth } from '@middleware/auth';
-import { requireActiveEntitlement } from '@middleware/entitlement.middleware';
 
 const router = Router();
 
@@ -15,8 +14,8 @@ const controller = new NutritionController(service);
 
 // Express Routes under /api/v1/nutrition
 router.use(requireAuth);
-router.use(requireActiveEntitlement({ feature: 'nutrition' }));
 
+router.get('/history', controller.getHistory);
 router.get('/daily', controller.getDaily);
 router.post('/meals', controller.createMeal);
 router.patch('/meals/:id', controller.updateMeal);

@@ -14,7 +14,6 @@ export const TopNav: React.FC = () => {
     { id: 'coach', label: 'AI Coach', path: '/v3/coach' },
     { id: 'nutrition', label: 'Nutrition', path: '/v3/nutrition' },
     { id: 'progress', label: 'Progress', path: '/v3/progress' },
-    { id: 'billing', label: 'Billing', path: '/v3/billing' },
   ];
 
   return (

@@ -1,8 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
-import { OrganizationService } from './organization.service';
+import { supabaseAdmin } from '@database/supabase';
+import { getRole } from '@middleware/rbac.middleware';
+import { OrganizationRepository } from './organization.repository';
+import { ORGANIZATION_STAFF_ROLES, OrganizationService } from './organization.service';
 import { ForbiddenError, NotFoundError } from '@errors/AppError';
 
-const service = new OrganizationService();
+const service = new OrganizationService(new OrganizationRepository(supabaseAdmin));
 
 export const getOrganizationDetails = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -11,7 +14,7 @@ export const getOrganizationDetails = async (req: Request, res: Response, next: 
       throw new ForbiddenError('Organization tenant context is required');
     }
 
-    const details = await service.getOrganizationDetails(orgId);
+    const details = await service.getOrganizationDetails(orgId, ORGANIZATION_STAFF_ROLES.includes(getRole(req)));
 
     res.json({
       success: true,
@@ -33,7 +36,7 @@ export const getOrganizationOverview = async (req: Request, res: Response, next:
 
     res.json({
       success: true,
-      data: overview,
+      data: { ...overview, viewerRole: getRole(req) },
     });
   } catch (error) {
     next(error);
@@ -57,47 +60,14 @@ export const listOrganizations = async (req: Request, res: Response, next: NextF
   }
 };
 
-export const getOrganizationById = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = (req as any).user?.id;
-    const orgId = req.params.id || req.organizationContext?.organizationId;
-    if (!orgId || !userId) {
-      throw new ForbiddenError('Organization ID and authentication required');
-    }
-
-    const isMember = await service.isMember(orgId, userId);
-    if (!isMember) {
-      throw new ForbiddenError('Access denied: You are not a member of this organization');
-    }
-
-    const details = await service.getOrganizationDetails(orgId);
-    res.json({
-      success: true,
-      data: details,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
 export const getOrganizationLocations = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = (req as any).user?.id;
-    const orgId = req.params.id || req.organizationContext?.organizationId;
-    if (!orgId || !userId) {
-      throw new ForbiddenError('Organization ID and authentication required');
+    const orgId = req.organizationContext?.organizationId;
+    if (!orgId) {
+      throw new ForbiddenError('Organization tenant context is required');
     }
-
-    const isMember = await service.isMember(orgId, userId);
-    if (!isMember) {
-      throw new ForbiddenError('Access denied: You are not a member of this organization');
-    }
-
     const locations = await service.getLocations(orgId);
-    res.json({
-      success: true,
-      data: locations,
-    });
+    res.json({ success: true, data: locations });
   } catch (error) {
     next(error);
   }
@@ -105,20 +75,10 @@ export const getOrganizationLocations = async (req: Request, res: Response, next
 
 export const getOrganizationMembers = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const tenantOrgId = req.organizationContext?.organizationId;
-    const isSuperAdmin = req.organizationContext?.roleKey === 'Platform Super Admin';
-    const requestedOrgId = req.params.id;
-
-    const orgId = requestedOrgId && requestedOrgId !== 'current' && isSuperAdmin
-      ? requestedOrgId
-      : tenantOrgId;
+    const orgId = req.organizationContext?.organizationId;
 
     if (!orgId) {
       throw new ForbiddenError('Organization tenant context is required');
-    }
-
-    if (requestedOrgId && requestedOrgId !== 'current' && !isSuperAdmin && requestedOrgId !== tenantOrgId) {
-      throw new ForbiddenError('Access denied: You are not authorized to view members of another organization');
     }
 
     const page = parseInt(req.query.page as string, 10) || 1;
@@ -141,20 +101,10 @@ export const getOrganizationMembers = async (req: Request, res: Response, next: 
 
 export const getOrganizationMemberDetail = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const tenantOrgId = req.organizationContext?.organizationId;
-    const isSuperAdmin = req.organizationContext?.roleKey === 'Platform Super Admin';
-    const requestedOrgId = req.params.id;
-
-    const orgId = requestedOrgId && requestedOrgId !== 'current' && isSuperAdmin
-      ? requestedOrgId
-      : tenantOrgId;
+    const orgId = req.organizationContext?.organizationId;
 
     if (!orgId) {
       throw new ForbiddenError('Organization tenant context is required');
-    }
-
-    if (requestedOrgId && requestedOrgId !== 'current' && !isSuperAdmin && requestedOrgId !== tenantOrgId) {
-      throw new ForbiddenError('Access denied: You are not authorized to view members of another organization');
     }
 
     const memberId = req.params.memberId;
@@ -183,11 +133,11 @@ export const getOrganizationBranding = async (req: Request, res: Response, next:
       throw new ForbiddenError('Organization tenant context is required');
     }
 
-    const details = await service.getOrganizationDetails(orgId);
+    const branding = await service.getBranding(orgId);
 
     res.json({
       success: true,
-      data: details.branding || {
+      data: branding || {
         business_name: 'STRIVA Fitness Engine',
         primary_color: '#F97316',
         secondary_color: '#6366F1',
@@ -227,7 +177,7 @@ export const inviteStaff = async (req: Request, res: Response, next: NextFunctio
       throw new ForbiddenError('Organization tenant context and authentication required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const invitation = await service.inviteStaff(orgId, user.id, callerRole, req.body);
 
     res.status(201).json({
@@ -251,7 +201,7 @@ export const acceptInvitation = async (req: Request, res: Response, next: NextFu
       throw new ForbiddenError('Invitation token is required');
     }
 
-    const member = await service.acceptInvitation(token, user.id, user.email, user.user_metadata?.role);
+    const member = await service.acceptInvitation(token, user.id, user.email ?? '', getRole(req));
 
     res.json({
       success: true,
@@ -270,7 +220,7 @@ export const updateMemberRole = async (req: Request, res: Response, next: NextFu
       throw new ForbiddenError('Organization tenant context and authentication required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const targetUserId = req.params.userId;
     const { role, locationId } = req.body;
 

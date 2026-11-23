@@ -8,6 +8,7 @@ export interface UserFitnessContext {
   userId: string;
   profile: any;
   fitnessProfile: any;
+  preferences?: any;
   goals: any[];
   todayWorkout: any;
   nutrition: any;
@@ -47,7 +48,7 @@ export class ContextBuilder {
       }
     };
 
-    const [profileRes, fitnessRes, goalsData, workoutRes, nutritionRes, recoveryData, statsRes] = await Promise.all([
+    const [profileRes, fitnessRes, goalsData, workoutRes, nutritionRes, recoveryData, statsRes, preferencesRes] = await Promise.all([
       this.identityService ? this.identityService.getProfile(userId).catch(() => null) : null,
       this.identityService ? this.identityService.getFitnessProfile(userId).catch(() => null) : null,
       getGoals(),
@@ -55,6 +56,7 @@ export class ContextBuilder {
       this.nutritionService ? this.nutritionService.getDailySummary(userId).catch(() => null) : null,
       getRecovery(),
       this.progressService ? this.progressService.getStatistics(userId).catch(() => null) : null,
+      this.identityService ? this.identityService.getPreferences(userId).catch(() => null) : null,
     ]);
 
     const profile = (profileRes && 'isSuccess' in profileRes && profileRes.isSuccess()) ? profileRes.value : null;
@@ -69,6 +71,7 @@ export class ContextBuilder {
       userId,
       profile,
       fitnessProfile,
+      preferences: preferencesRes?.isSuccess() ? preferencesRes.value : null,
       goals: goalsData || [],
       todayWorkout,
       nutrition,
@@ -88,8 +91,10 @@ export class ContextBuilder {
       lines.push(`Profile: ${ctx.profile.full_name || 'Member'} (${ctx.profile.email})`);
     }
     if (ctx.fitnessProfile) {
-      lines.push(`Fitness Level: ${ctx.fitnessProfile.level || 'intermediate'}, Height: ${ctx.fitnessProfile.height_cm || 'N/A'}cm, Target Weight: ${ctx.fitnessProfile.target_weight_kg || 'N/A'}kg`);
+      lines.push(`Fitness Level: ${ctx.fitnessProfile.level || 'Not set'}, Height: ${ctx.fitnessProfile.height_cm || 'N/A'}cm, Target Weight: ${ctx.fitnessProfile.target_weight_kg || 'N/A'}kg`);
+      lines.push(`Primary Goal: ${ctx.fitnessProfile.primary_goal || 'Not set'}; Secondary Goal: ${ctx.fitnessProfile.secondary_goal || 'Not set'}`);
     }
+    lines.push(ctx.preferences ? `Unit preference: ${ctx.preferences.unit_system}` : 'Preferences: unavailable');
     if (ctx.goals && ctx.goals.length > 0) {
       lines.push(`Active Goals: ${ctx.goals.map((g: any) => `${g.goal_type} (Target: ${g.target_value})`).join(', ')}`);
     } else {
@@ -103,7 +108,7 @@ export class ContextBuilder {
       lines.push('Today Workout: [Telemetry Offline - database query failed]');
     }
     if (ctx.nutrition) {
-      lines.push(`Nutrition Today: ${ctx.nutrition.totalCalories} kcal consumed (Protein: ${ctx.nutrition.totalProtein}g, Carbs: ${ctx.nutrition.totalCarbs}g, Fats: ${ctx.nutrition.totalFats}g, Water: ${ctx.nutrition.totalWaterMl}ml)`);
+      lines.push(`Nutrition Today: ${ctx.nutrition.totalCalories} kcal consumed (Protein: ${ctx.nutrition.totalProtein}g, Carbs: ${ctx.nutrition.totalCarbs}g, Fats: ${ctx.nutrition.totalFats}g, Water: ${ctx.nutrition.totalWaterMl == null ? 'unavailable' : ctx.nutrition.totalWaterMl + 'ml'})`);
     } else if (ctx.telemetryStatus && !ctx.telemetryStatus.nutritionOnline) {
       lines.push('Nutrition Today: [Telemetry Offline - database query failed]');
     }

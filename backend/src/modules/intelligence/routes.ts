@@ -1,3 +1,7 @@
+import { IdentityService } from '../identity/services/IdentityService';
+import { IdentityRepository } from '../identity/repositories/IdentityRepository';
+import { ProgressAnalyticsService } from '../progress/services/ProgressAnalyticsService';
+import { ProgressRepository } from '../progress/repositories/ProgressRepository';
 import { Router } from 'express';
 import { IntelligenceController } from './controllers/IntelligenceController';
 import { ContextBuilderService } from './services/ContextBuilderService';
@@ -8,7 +12,7 @@ import { MemoryService } from './services/MemoryService';
 import { NutritionRepository } from './repositories/NutritionRepository';
 import { RecoveryRepository } from './repositories/RecoveryRepository';
 import { MemoryRepository } from './repositories/MemoryRepository';
-import { supabase } from '@database/supabase';
+import { supabase, supabaseAdmin } from '@database/supabase';
 import { requireAuth } from '@middleware/auth';
 
 const router = Router();
@@ -23,9 +27,15 @@ const recoverySvc = new RecoveryService(recoveryRepo);
 const memorySvc = new MemoryService(memoryRepo);
 const recommendationSvc = new RecommendationService();
 
-// Mocking external services for the context builder slice
-const extProgress = { getStats: async () => ({ workout_count: 5, current_streak: 2, lifetime_volume_kg: 5000 }) };
-const extIdentity = { getProfile: async () => ({ name: 'Test User' }) };
+const progressDomain = new ProgressAnalyticsService(new ProgressRepository(supabaseAdmin));
+const identityDomain = new IdentityService(new IdentityRepository(supabaseAdmin));
+const extProgress = { getStats: async (userId: string) => {
+  const result = await progressDomain.getStatistics(userId); if (result.isFailure()) throw result.error; return result.value;
+} };
+const extIdentity = { getProfile: async (userId: string) => {
+  const result = await identityDomain.getProfile(userId); if (result.isFailure()) throw result.error;
+  return { ...result.value, name: result.value.full_name };
+} };
 
 const contextBuilder = new ContextBuilderService(
   nutritionSvc,

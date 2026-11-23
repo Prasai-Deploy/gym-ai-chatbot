@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { coachApi } from '../../../api/coachApi';
-import { isSubscriptionRequiredError } from '../../../utils/errorUtils';
+import { consumerErrorMessage } from '../../../utils/consumerErrors';
 
 export interface ConversationItem {
   id: string;
@@ -50,7 +50,6 @@ export const useTrinetraCoach = () => {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [activeToolActivity, setActiveToolActivity] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isSubscriptionRequired, setIsSubscriptionRequired] = useState<boolean>(false);
 
   const activeConvRef = useRef<string | null>(null);
   activeConvRef.current = activeConversationId;
@@ -62,12 +61,10 @@ export const useTrinetraCoach = () => {
       const res: any = await coachApi.listConversations();
       if (res?.success && Array.isArray(res.data)) {
         setConversations(res.data);
+        setErrorMessage(null);
       }
     } catch (err: any) {
-      console.error('[useTrinetraCoach] Failed to load conversations:', err);
-      if (isSubscriptionRequiredError(err)) {
-        setIsSubscriptionRequired(true);
-      }
+      setErrorMessage(consumerErrorMessage(err, 'Unable to load conversation history. Please retry.'));
     } finally {
       setIsLoadingConversations(false);
     }
@@ -81,6 +78,7 @@ export const useTrinetraCoach = () => {
   const selectConversation = useCallback(async (conversationId: string) => {
     try {
       setActiveConversationId(conversationId);
+      window.history.replaceState(window.history.state, '', window.location.pathname + '?conversation=' + encodeURIComponent(conversationId));
       setErrorMessage(null);
       setIsLoadingHistory(true);
       const res: any = await coachApi.history(conversationId);
@@ -89,7 +87,7 @@ export const useTrinetraCoach = () => {
           id: m.id || `msg-${index}-${Date.now()}`,
           role: m.role || 'assistant',
           content: m.content || '',
-          timestamp: m.created_at || new Date().toISOString(),
+          timestamp: m.created_at || '',
           status: 'completed',
         }));
         setMessages(loadedMessages);
@@ -97,8 +95,8 @@ export const useTrinetraCoach = () => {
         setMessages([]);
       }
     } catch (err: any) {
-      console.error('[useTrinetraCoach] Failed to load history:', err);
-      setErrorMessage('Failed to load conversation history. Please try again.');
+      setMessages([]);
+      setErrorMessage(consumerErrorMessage(err, 'Unable to load conversation history. Please retry.'));
     } finally {
       setIsLoadingHistory(false);
     }
@@ -107,6 +105,7 @@ export const useTrinetraCoach = () => {
   // Start new conversation
   const startNewConversation = useCallback(() => {
     setActiveConversationId(null);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
     setMessages([]);
     setErrorMessage(null);
     setActiveToolActivity(null);
@@ -193,6 +192,7 @@ export const useTrinetraCoach = () => {
 
             if (convId && !activeConvRef.current) {
               setActiveConversationId(convId);
+              window.history.replaceState(window.history.state, '', window.location.pathname + '?conversation=' + encodeURIComponent(convId));
             }
 
             setMessages((prev) =>
@@ -221,7 +221,7 @@ export const useTrinetraCoach = () => {
             } else if (category === 'PROMPT_BLOCKED' || category === 'SAFETY_VIOLATION') {
               friendlyErr = rawErr || 'TRINETRA provides fitness guidance only. High-risk requests are restricted for safety.';
             } else if (rawErr) {
-              friendlyErr = rawErr;
+              friendlyErr = consumerErrorMessage({ message: rawErr, code: category }, friendlyErr);
             }
 
             setErrorMessage(friendlyErr);
@@ -244,14 +244,7 @@ export const useTrinetraCoach = () => {
       );
     } catch (err: any) {
       console.error('[useTrinetraCoach] Stream error:', err);
-      if (isSubscriptionRequiredError(err)) {
-        setIsSubscriptionRequired(true);
-      }
-      const friendlyMsg = isSubscriptionRequiredError(err)
-        ? 'Your subscription or trial has expired. An active subscription is required to use TRINETRA Coach.'
-        : err?.message?.includes('429')
-        ? 'TRINETRA rate limit reached. Please wait a moment before trying again.'
-        : 'TRINETRA couldn\'t respond right now. Please check your connection and try again.';
+      const friendlyMsg = consumerErrorMessage(err, 'TRINETRA could not save or load this conversation. Please retry.');
 
       setErrorMessage(friendlyMsg);
       setMessages((prev) =>
@@ -270,6 +263,11 @@ export const useTrinetraCoach = () => {
       setActiveToolActivity(null);
     }
   }, [isGenerating, loadConversations]);
+
+  useEffect(() => {
+    const saved = new URLSearchParams(window.location.search).get('conversation');
+    if (saved) void selectConversation(saved);
+  }, [selectConversation]);
 
   // Rename conversation
   const renameConversation = useCallback(
@@ -321,6 +319,5 @@ export const useTrinetraCoach = () => {
     renameConversation,
     deleteConversation,
     refreshConversations: loadConversations,
-    isSubscriptionRequired,
   };
 };

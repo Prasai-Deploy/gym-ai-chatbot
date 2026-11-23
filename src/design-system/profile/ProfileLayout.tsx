@@ -13,6 +13,7 @@ export interface ProfileLayoutProps {
   role?: string;
   avatarUrl?: string;
   primaryGoal?: string;
+  secondaryGoal?: string;
   primaryFrequency?: string;
   initialHeightCm?: number;
   initialWeightKg?: number;
@@ -23,7 +24,6 @@ export interface ProfileLayoutProps {
   onSaveGoals?: (primary: string, secondary: string) => void;
   onSaveFitnessProfile?: (data: { height: number; weight: number; age: number; experience: string; frequency: string }) => void;
   onSavePreferences?: (unit: 'metric' | 'imperial', notifs: boolean) => void;
-  onNavigateBilling?: () => void;
   onLogout?: () => void;
   className?: string;
 }
@@ -34,6 +34,7 @@ export const ProfileLayout: React.FC<ProfileLayoutProps> = React.memo(({
   role = 'STRIVA Member',
   avatarUrl,
   primaryGoal,
+  secondaryGoal,
   primaryFrequency,
   initialHeightCm,
   initialWeightKg,
@@ -44,7 +45,6 @@ export const ProfileLayout: React.FC<ProfileLayoutProps> = React.memo(({
   onSaveGoals,
   onSaveFitnessProfile,
   onSavePreferences,
-  onNavigateBilling = () => console.log('Navigate billing'),
   onLogout = () => console.log('Logout'),
   className,
 }) => {
@@ -71,13 +71,14 @@ export const ProfileLayout: React.FC<ProfileLayoutProps> = React.memo(({
         userName={userName}
         email={email}
         role={role}
-        memberSinceYear={2026}
+
         avatarUrl={avatarUrl}
       />
 
       {/* 3. Goals Section */}
       <ProfileGoals
         primaryGoal={primaryGoal}
+        secondaryGoal={secondaryGoal}
         primaryFrequency={primaryFrequency}
         onSaveGoals={onSaveGoals}
       />
@@ -87,6 +88,7 @@ export const ProfileLayout: React.FC<ProfileLayoutProps> = React.memo(({
         initialHeightCm={initialHeightCm}
         initialWeightKg={initialWeightKg}
         initialAge={initialAge}
+        initialFrequency={primaryFrequency}
         initialExperience={initialExperience}
         onSaveProfile={onSaveFitnessProfile}
       />
@@ -99,11 +101,10 @@ export const ProfileLayout: React.FC<ProfileLayoutProps> = React.memo(({
       />
 
       {/* 6. Connected Wearables & Integrations */}
-      <ConnectedDevicesSection />
+      <p className="text-xs text-slate-400">Wearable connection management is not available in this profile.</p>
 
-      {/* 7. Account, Plan & Security */}
+      {/* 7. Account & Security */}
       <AccountSettingsSection
-        onNavigateBilling={onNavigateBilling}
         onLogout={onLogout}
       />
     </div>

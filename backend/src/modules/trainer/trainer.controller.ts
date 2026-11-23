@@ -1,3 +1,4 @@
+import { getRole } from '@middleware/rbac.middleware';
 import { Request, Response, NextFunction } from 'express';
 import { TrainerService } from './trainer.service';
 import { ForbiddenError, ValidationError } from '@errors/AppError';
@@ -12,7 +13,7 @@ export const getTrainers = async (req: Request, res: Response, next: NextFunctio
       throw new ForbiddenError('Organization tenant context and authentication required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const search = req.query.search as string | undefined;
 
     const trainers = await service.getTrainers(callerRole, orgId, search);
@@ -36,7 +37,7 @@ export const getTrainerDetail = async (req: Request, res: Response, next: NextFu
       throw new ValidationError('trainerUserId route parameter is required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const detail = await service.getTrainerDetail(user.id, callerRole, orgId, trainerUserId);
 
     res.json({ success: true, data: detail });
@@ -53,7 +54,7 @@ export const assignMember = async (req: Request, res: Response, next: NextFuncti
       throw new ForbiddenError('Organization tenant context and authentication required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const assignment = await service.assignMember(user.id, callerRole, orgId, req.body);
 
     res.status(201).json({ success: true, data: assignment });
@@ -75,7 +76,7 @@ export const removeAssignment = async (req: Request, res: Response, next: NextFu
       throw new ValidationError('assignmentId parameter is required');
     }
 
-    const callerRole = req.organizationContext?.roleKey || user.user_metadata?.role || user.role || 'Member';
+    const callerRole = getRole(req);
     const success = await service.removeAssignment(user.id, callerRole, orgId, assignmentId);
 
     res.json({ success, message: 'Assignment removed successfully' });

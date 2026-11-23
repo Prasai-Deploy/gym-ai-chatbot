@@ -6,7 +6,7 @@ export class RateLimitGuard {
   private readonly maxRequestsPerMinute = 30;
   private readonly maxConsecutiveFailures = 10;
 
-  public checkRateLimit(userId: string): Result<boolean, AppError> {
+  public checkRateLimit(userId: string, _freeConsumer = false): Result<boolean, AppError> {
     if (!userId || userId.trim() === '') {
       return fail(new AppError('User ID is required for rate limit enforcement', 400));
     }

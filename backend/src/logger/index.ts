@@ -3,6 +3,10 @@ import { env } from '@config/env';
 
 export const logger = pino({
   level: env.LOG_LEVEL,
+  redact: {
+    paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-razorpay-signature"]', 'res.headers["set-cookie"]'],
+    remove: true,
+  },
   transport:
     env.NODE_ENV === 'development'
       ? {

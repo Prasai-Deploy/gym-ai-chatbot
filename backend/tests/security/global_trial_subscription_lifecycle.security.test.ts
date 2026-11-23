@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { app } from '../../src/app/app';
@@ -13,13 +12,14 @@ import { BillingService } from '../../src/modules/billing/services/BillingServic
 import { RazorpayProvider, STRIVA_PRICING } from '../../src/modules/billing/providers/RazorpayProvider';
 import { SubscriptionRepository } from '../../src/modules/billing/repositories/SubscriptionRepository';
 import { Subscription } from '../../src/modules/billing/domain/BillingSchemas';
-import { ok, fail } from '../../src/shared/core/Result';
+import { ok } from '../../src/shared/core/Result';
 
 // -----------------------------------------------------------------------------
 // Mock Supabase Auth & Storage for Supertest Routing
 // -----------------------------------------------------------------------------
 vi.mock('../../src/database/supabase', () => {
   const mockDb = {
+    rpc: vi.fn(async () => ({ data: null, error: null })),
     auth: {
       getUser: vi.fn(async (token: string) => {
         if (token === 'token-trial-active') {
@@ -92,6 +92,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -121,12 +122,6 @@ describe('STRIVA V2 — Global Launch, 14-Day Trial & Subscription Access Lifecy
 
     mockRepo = {
       findSubscriptionByUserId: vi.fn(),
-      findSubscriptionByRazorpaySubId: vi.fn(),
-      upsertSubscription: vi.fn(),
-      updateSubscriptionStatus: vi.fn(),
-      recordPaymentEvent: vi.fn(),
-      createInvoice: vi.fn(),
-      getInvoicesByUserId: vi.fn().mockResolvedValue(ok([])),
     };
 
     entitlementService = new EntitlementService(mockRepo as unknown as SubscriptionRepository);
@@ -391,88 +386,12 @@ describe('STRIVA V2 — Global Launch, 14-Day Trial & Subscription Access Lifecy
   });
 
   // =========================================================================
-  // 5. RAZORPAY PAYMENT, VERIFICATION & WEBHOOK IDEMPOTENCY
+  // Mounted payment and replay cases live in phase15b_consumer_billing.security.test.ts.
   // =========================================================================
   describe('5. Razorpay Payments, Crypto Verification & Webhooks', () => {
     it('5.1 Prices are strictly server-resolved (₹799/month, ₹6,999/year)', () => {
       expect(STRIVA_PRICING.monthly).toBe(799);
       expect(STRIVA_PRICING.yearly).toBe(6999);
-    });
-
-    it('5.2 Forged payment signature is rejected with HTTP 400', async () => {
-      const invalidSignature = 'forged_signature_00000000000000000000000000000000';
-
-      const verifyRes = await billingService.verifyRazorpayPayment('usr-trial-expired-1', {
-        razorpay_payment_id: 'pay_test_123',
-        razorpay_subscription_id: 'sub_test_123',
-        razorpay_signature: invalidSignature,
-        tier: 'pro',
-        interval: 'monthly',
-      });
-
-      expect(verifyRes.isFailure()).toBe(true);
-      expect(verifyRes.error.message).toContain('Invalid Razorpay payment signature');
-    });
-
-    it('5.3 Valid payment signature successfully activates subscription and sets status to "active"', async () => {
-      const paymentId = 'pay_valid_999';
-      const subId = 'sub_valid_999';
-      const payload = `${paymentId}|${subId}`;
-      const validSignature = crypto
-        .createHmac('sha256', testKeySecret)
-        .update(payload)
-        .digest('hex');
-
-      const mockActiveSub: Subscription = {
-        id: 'sub-db-1',
-        user_id: 'usr-trial-expired-1',
-        tier: 'pro',
-        interval: 'monthly',
-        status: 'active',
-        provider: 'razorpay',
-        razorpay_subscription_id: subId,
-        razorpay_payment_id: paymentId,
-        current_period_start: new Date().toISOString(),
-        current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
-        cancel_at_period_end: false,
-      };
-
-      mockRepo.upsertSubscription.mockResolvedValue(ok(mockActiveSub));
-      mockRepo.createInvoice.mockResolvedValue(ok({ id: 'inv-1', status: 'paid' }));
-      mockRepo.recordPaymentEvent.mockResolvedValue(ok(true));
-
-      const verifyRes = await billingService.verifyRazorpayPayment('usr-trial-expired-1', {
-        razorpay_payment_id: paymentId,
-        razorpay_subscription_id: subId,
-        razorpay_signature: validSignature,
-        tier: 'pro',
-        interval: 'monthly',
-      });
-
-      expect(verifyRes.isSuccess()).toBe(true);
-      expect(verifyRes.value.status).toBe('active');
-      expect(verifyRes.value.razorpay_payment_id).toBe(paymentId);
-    });
-
-    it('5.4 Duplicate webhook events are rejected idempotently', async () => {
-      const rawBody = JSON.stringify({
-        event: 'subscription.charged',
-        event_id: 'evt_duplicate_test_123',
-        payload: { subscription: { entity: { id: 'sub_rzp_1', notes: { user_id: 'usr-1' } } } },
-      });
-
-      const signature = crypto
-        .createHmac('sha256', testWebhookSecret)
-        .update(rawBody)
-        .digest('hex');
-
-      // First webhook call: recordPaymentEvent returns false (already exists)
-      mockRepo.recordPaymentEvent.mockResolvedValue(ok(false));
-
-      const res = await billingService.handleRazorpayWebhook(rawBody, signature, JSON.parse(rawBody));
-      expect(res.isSuccess()).toBe(true);
-      expect(res.value.processed).toBe(false);
-      expect(res.value.reason).toBe('IDEMPOTENT_DUPLICATE');
     });
 
     it('5.5 Invalid webhook signature is rejected with error', async () => {

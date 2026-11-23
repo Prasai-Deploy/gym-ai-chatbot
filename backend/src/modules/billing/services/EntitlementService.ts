@@ -1,8 +1,10 @@
 import { SubscriptionRepository } from '../repositories/SubscriptionRepository';
-import { Subscription } from '../domain/BillingSchemas';
-import { logger } from '@logger/index';
+import { PaidInvoiceCoverage, Subscription } from '../domain/BillingSchemas';
+import { DatabaseError } from '@errors/AppError';
+import { isFreeMvp } from '../../../config/productMode';
 
 export type EntitlementState =
+  | 'MVP_FREE'
   | 'DEMO'
   | 'TRIAL'
   | 'ACTIVE'
@@ -27,6 +29,11 @@ export interface UserIdentityContext {
   role?: string;
 }
 
+export function getFreeMvpEntitlement(userId: string): EntitlementResult | undefined {
+  if (!userId.trim() || !isFreeMvp()) return undefined;
+  return { state: 'MVP_FREE', hasAccess: true, tier: 'free', reason: 'AUTHENTICATED_MVP_ACCESS' };
+}
+
 /**
  * STRIVA V2 — Central Server-Side Entitlement Engine
  * Evaluates persisted billing facts into application-level entitlement states.
@@ -41,245 +48,156 @@ export class EntitlementService {
    */
   public async getEntitlement(
     user: UserIdentityContext,
-    now: Date = new Date()
+    now?: Date,
   ): Promise<EntitlementResult> {
-    if (!user || !user.id || typeof user.id !== 'string' || user.id.trim() === '') {
-      return {
-        state: 'EXPIRED',
-        hasAccess: false,
-        daysRemaining: 0,
-        reason: 'UNAUTHENTICATED_USER_IDENTITY',
-      };
-    }
+    const identityEntitlement = this.getIdentityEntitlement(user);
+    if (identityEntitlement) return identityEntitlement;
 
-    // 1. Sandbox isolation: Demo User bypasses real billing lookups
-    if (user.email === 'demo@sweatfix.com' || user.role === 'Demo User') {
-      return this.evaluateSubscription(null, user, now);
-    }
-
-    // 2. Platform Super Admin and Organization Owner bypass member entitlement checks
-    if (user.role === 'Platform Super Admin' || user.role === 'Organization Owner') {
-      return this.evaluateSubscription(null, user, now);
-    }
-
-    // 3. Look up canonical subscription record using read-only repository query
-    try {
-      const subRes = await this.repo.findSubscriptionByUserId(user.id);
-      if (subRes.isFailure()) {
-        logger.error({ err: subRes.error, userId: user.id }, '[EntitlementService] Subscription lookup failed');
-        // Fail closed on database error
-        return {
-          state: 'EXPIRED',
-          hasAccess: false,
-          daysRemaining: 0,
-          reason: 'DATABASE_LOOKUP_FAILURE',
-        };
-      }
-
-      return this.evaluateSubscription(subRes.value, user, now);
-    } catch (err: any) {
-      logger.error({ err, userId: user.id }, '[EntitlementService] Exception during subscription lookup');
-      // Fail closed
-      return {
-        state: 'EXPIRED',
-        hasAccess: false,
-        daysRemaining: 0,
-        reason: 'INTERNAL_LOOKUP_EXCEPTION',
-      };
-    }
+    const result = await this.repo.findSubscriptionByUserId(user.id).catch(() => {
+      throw new DatabaseError('Unable to determine subscription entitlement');
+    });
+    if (result.isFailure()) throw new DatabaseError('Unable to determine subscription entitlement');
+    return this.evaluateSubscription(result.value, user, now ?? new Date());
   }
 
-  /**
-   * Pure evaluation function mapping persisted subscription state to application entitlement state.
-   */
   public evaluateSubscription(
     sub: Subscription | null,
     user: UserIdentityContext,
-    now: Date = new Date()
+    now: Date = new Date(),
   ): EntitlementResult {
-    // 1. Demo User: Sandbox access
-    if (user.email === 'demo@sweatfix.com' || user.role === 'Demo User') {
-      return {
-        state: 'DEMO',
-        hasAccess: true,
-        isDemo: true,
-        reason: 'DEMO_SANDBOX_ACCESS',
-      };
-    }
-
-    // 2. Administrative Role Access
-    if (user.role === 'Platform Super Admin' || user.role === 'Organization Owner') {
-      return {
-        state: 'ACTIVE',
-        hasAccess: true,
-        reason: 'ADMINISTRATIVE_ROLE_ACCESS',
-      };
-    }
-
-    // 3. No Subscription Record: Fail closed
-    if (!sub) {
-      return {
-        state: 'EXPIRED',
-        hasAccess: false,
-        daysRemaining: 0,
-        reason: 'NO_SUBSCRIPTION_RECORD',
-      };
-    }
+    const identityEntitlement = this.getIdentityEntitlement(user);
+    if (identityEntitlement) return identityEntitlement;
+    if (!sub) return this.denied('NO_SUBSCRIPTION_RECORD');
 
     const nowMs = now.getTime();
-
-    // 4. Trial Logic: Status is 'trialing'
     if (sub.status === 'trialing') {
-      if (!sub.trial_ends_at) {
-        return {
-          state: 'EXPIRED',
-          hasAccess: false,
-          daysRemaining: 0,
-          tier: sub.tier,
-          reason: 'MALFORMED_TRIAL_DATES',
-        };
-      }
-
-      const trialEnd = new Date(sub.trial_ends_at);
-      const trialEndMs = trialEnd.getTime();
-
-      if (nowMs < trialEndMs) {
-        const daysRemaining = Math.max(0, Math.ceil((trialEndMs - nowMs) / (1000 * 60 * 60 * 24)));
-        return {
-          state: 'TRIAL',
-          hasAccess: true,
-          daysRemaining,
-          trialEndsAt: sub.trial_ends_at,
-          currentPeriodEnd: sub.current_period_end,
-          tier: sub.tier,
-          reason: 'ACTIVE_14_DAY_TRIAL',
-        };
-      }
-
-      // Trial has expired — Even if tier is 'pro', access is revoked!
-      return {
-        state: 'EXPIRED',
-        hasAccess: false,
-        daysRemaining: 0,
-        trialEndsAt: sub.trial_ends_at,
-        currentPeriodEnd: sub.current_period_end,
-        tier: sub.tier,
-        reason: 'TRIAL_PERIOD_EXPIRED',
-      };
+      const trialEnd = Date.parse(sub.trial_ends_at ?? '');
+      if (!Number.isFinite(trialEnd)) return this.denied('MALFORMED_TRIAL_DATES', sub);
+      if (nowMs >= trialEnd) return this.denied('TRIAL_PERIOD_EXPIRED', sub);
+      return this.allowed('TRIAL', 'ACTIVE_14_DAY_TRIAL', sub, trialEnd, nowMs);
     }
 
-    // 5. Active Paid Subscription Logic: Status is 'active'
-    if (sub.status === 'active') {
-      if (!sub.current_period_end) {
-        return {
-          state: 'EXPIRED',
-          hasAccess: false,
-          daysRemaining: 0,
-          tier: sub.tier,
-          reason: 'MISSING_PERIOD_END_DATE',
-        };
-      }
+    if (sub.paid_coverage) return this.evaluateInvoiceCoverage(sub, sub.paid_coverage, nowMs);
 
-      const periodEnd = new Date(sub.current_period_end);
-      const periodEndMs = periodEnd.getTime();
+    return this.evaluatePaidPeriod(sub, nowMs);
+  }
 
-      if (nowMs < periodEndMs) {
-        const daysRemaining = Math.max(0, Math.ceil((periodEndMs - nowMs) / (1000 * 60 * 60 * 24)));
+  private evaluateInvoiceCoverage(sub: Subscription, coverage: PaidInvoiceCoverage[], now: number): EntitlementResult {
+    if (sub.tier === 'free' || sub.provider !== 'razorpay' || !sub.verified_paid_at) {
+      return this.denied('NO_VERIFIED_PAID_PERIOD', sub);
+    }
+    const decisions = coverage.map((invoice) => {
+      const current = invoice.providerSubscriptionId === sub.razorpay_subscription_id;
+      const originalEnd = Date.parse(invoice.periodEnd);
+      const reversal = Date.parse(invoice.reversedAt ?? '');
+      const end = Number.isFinite(reversal) ? Math.min(originalEnd, reversal) : originalEnd;
+      if (!Number.isFinite(end) || now >= reversal) return null;
 
-        // If scheduled to cancel at period end, user retains paid access until period concludes
-        if (sub.cancel_at_period_end === true) {
-          return {
-            state: 'CANCELLED',
-            hasAccess: true,
-            daysRemaining,
-            currentPeriodEnd: sub.current_period_end,
-            tier: sub.tier,
-            reason: 'CANCELLED_ACTIVE_GRACE_UNTIL_PERIOD_END',
-          };
-        }
-
-        return {
-          state: 'ACTIVE',
-          hasAccess: true,
-          daysRemaining,
-          currentPeriodEnd: sub.current_period_end,
-          tier: sub.tier,
-          reason: 'ACTIVE_PAID_SUBSCRIPTION',
-        };
-      }
-
-      // Active paid cycle has ended and renewal has not been captured
-      return {
-        state: 'EXPIRED',
-        hasAccess: false,
-        daysRemaining: 0,
-        currentPeriodEnd: sub.current_period_end,
-        tier: sub.tier,
-        reason: 'PAID_PERIOD_EXPIRED',
+      const providerState = current ? sub.razorpay_state : invoice.providerState;
+      const pending = providerState === 'pending';
+      const period = {
+        ...sub,
+        status: current ? sub.status : providerState === 'cancelled' || providerState === 'completed' ? 'canceled' as const
+          : ['pending', 'paused', 'halted'].includes(providerState ?? '') ? 'past_due' as const : 'active' as const,
+        razorpay_state: pending && (!current || invoice.paymentId !== sub.razorpay_payment_id || end < originalEnd)
+          ? 'halted' as const : providerState,
+        razorpay_ended_at: current ? sub.razorpay_ended_at : invoice.providerEndedAt,
+        razorpay_subscription_id: invoice.providerSubscriptionId,
+        razorpay_payment_id: invoice.paymentId,
+        verified_paid_at: invoice.paidAt,
+        current_period_start: invoice.periodStart,
+        current_period_end: new Date(end).toISOString(),
+        cancel_at_period_end: current && sub.cancel_at_period_end,
       };
+      const decision = this.evaluatePaidPeriod(period, now);
+      if (!decision.hasAccess || decision.state !== 'GRACE_PERIOD' || !Number.isFinite(reversal)) return decision;
+      const graceEnd = Math.min(originalEnd + 3 * 86_400_000, reversal);
+      return { ...decision, daysRemaining: Math.ceil((graceEnd - now) / 86_400_000), currentPeriodEnd: new Date(graceEnd).toISOString() };
+    });
+
+    const active = decisions.filter((decision): decision is EntitlementResult => Boolean(decision?.hasAccess))
+      .sort((left, right) => Number(left.state === 'GRACE_PERIOD') - Number(right.state === 'GRACE_PERIOD')
+        || Date.parse(right.currentPeriodEnd ?? '') - Date.parse(left.currentPeriodEnd ?? ''));
+    if (active.length) return active[0];
+
+    const cancelled = decisions.find((decision) => decision?.state === 'CANCELLED');
+    const denied = cancelled ?? this.denied('NO_CURRENT_PAID_INVOICE_COVERAGE', sub);
+    return { ...denied, currentPeriodEnd: cancelled?.currentPeriodEnd ?? null };
+  }
+
+  private evaluatePaidPeriod(sub: Subscription, nowMs: number): EntitlementResult {
+    const periodEnd = Date.parse(sub.current_period_end);
+    const periodStart = Date.parse(sub.current_period_start);
+    const paidAt = Date.parse(sub.verified_paid_at ?? '');
+    if (sub.tier === 'free' || sub.provider !== 'razorpay' || !sub.razorpay_payment_id ||
+        !sub.razorpay_subscription_id || !Number.isFinite(paidAt) || paidAt > nowMs ||
+        !Number.isFinite(periodStart) || !Number.isFinite(periodEnd) || periodEnd <= periodStart ||
+        nowMs < periodStart) {
+      return this.denied('NO_VERIFIED_PAID_PERIOD', sub);
     }
 
-    // 6. Payment Failure / Grace Period Logic: Status is 'past_due'
-    // Conservative Grace Period: 3 calendar days (72h) following current_period_end
-    if (sub.status === 'past_due') {
-      const periodEnd = sub.current_period_end ? new Date(sub.current_period_end) : new Date(nowMs - 1);
-      const graceEnd = new Date(periodEnd.getTime() + 3 * 24 * 60 * 60 * 1000);
-      const graceEndMs = graceEnd.getTime();
-
-      if (nowMs <= graceEndMs) {
-        const daysRemaining = Math.max(0, Math.ceil((graceEndMs - nowMs) / (1000 * 60 * 60 * 24)));
-        return {
-          state: 'GRACE_PERIOD',
-          hasAccess: true,
-          daysRemaining,
-          currentPeriodEnd: sub.current_period_end,
-          tier: sub.tier,
-          reason: 'PAYMENT_FAILED_IN_GRACE_PERIOD',
-        };
-      }
-
-      return {
-        state: 'EXPIRED',
-        hasAccess: false,
-        daysRemaining: 0,
-        currentPeriodEnd: sub.current_period_end,
-        tier: sub.tier,
-        reason: 'GRACE_PERIOD_EXPIRED',
-      };
+    if (sub.razorpay_state === 'expired') return this.denied('PROVIDER_SUBSCRIPTION_EXPIRED', sub);
+    if (sub.razorpay_state === 'cancelled') {
+      const providerEnd = Date.parse(sub.razorpay_ended_at ?? '');
+      const cutoff = Number.isFinite(providerEnd) ? Math.min(periodEnd, providerEnd) : null;
+      const result = cutoff !== null && nowMs < cutoff
+        ? this.allowed('CANCELLED', 'PAID_COVERAGE_UNTIL_CANCELLATION', sub, cutoff, nowMs)
+        : { ...this.denied('CANCELLATION_FINAL_PERIOD_ENDED', sub), state: 'CANCELLED' as const };
+      return { ...result, currentPeriodEnd: cutoff === null ? null : new Date(cutoff).toISOString() };
+    }
+    if (sub.status === 'canceled' || sub.razorpay_state === 'completed' || sub.cancel_at_period_end) {
+      const retainsCoverage = sub.razorpay_state === 'completed' || sub.cancel_at_period_end;
+      return retainsCoverage && nowMs < periodEnd
+        ? this.allowed('CANCELLED', 'CANCELLED_ACTIVE_GRACE_UNTIL_PERIOD_END', sub, periodEnd, nowMs)
+        : { ...this.denied('CANCELLATION_FINAL_PERIOD_ENDED', sub), state: 'CANCELLED' };
     }
 
-    // 7. Cancelled Subscription: Status is 'canceled'
-    if (sub.status === 'canceled') {
-      const periodEnd = sub.current_period_end ? new Date(sub.current_period_end) : null;
-      if (periodEnd && nowMs < periodEnd.getTime()) {
-        const daysRemaining = Math.max(0, Math.ceil((periodEnd.getTime() - nowMs) / (1000 * 60 * 60 * 24)));
-        return {
-          state: 'CANCELLED',
-          hasAccess: true,
-          daysRemaining,
-          currentPeriodEnd: sub.current_period_end,
-          tier: sub.tier,
-          reason: 'CANCELLED_ACTIVE_GRACE_UNTIL_PERIOD_END',
-        };
-      }
-
-      return {
-        state: 'CANCELLED',
-        hasAccess: false,
-        daysRemaining: 0,
-        currentPeriodEnd: sub.current_period_end,
-        tier: sub.tier,
-        reason: 'CANCELLATION_FINAL_PERIOD_ENDED',
-      };
+    if (sub.status === 'active' && ['active', 'resumed'].includes(sub.razorpay_state ?? '')) {
+      return nowMs < periodEnd
+        ? this.allowed('ACTIVE', 'ACTIVE_PAID_SUBSCRIPTION', sub, periodEnd, nowMs)
+        : this.denied('PAID_PERIOD_EXPIRED', sub);
     }
 
-    // 8. Fallback / Unentitled status ('incomplete', legacy 'free' without active trial, etc.)
+    if (sub.status === 'past_due' && sub.razorpay_state === 'pending') {
+      const graceEnd = periodEnd + 3 * 86_400_000;
+      return nowMs < graceEnd
+        ? this.allowed('GRACE_PERIOD', 'PAYMENT_FAILED_IN_GRACE_PERIOD', sub, graceEnd, nowMs)
+        : this.denied('GRACE_PERIOD_EXPIRED', sub);
+    }
+
+    if (sub.status === 'past_due' && ['halted', 'paused'].includes(sub.razorpay_state ?? '') && nowMs < periodEnd) {
+      return this.allowed('ACTIVE', 'PAID_COVERAGE_UNTIL_PERIOD_END', sub, periodEnd, nowMs);
+    }
+    return this.denied('UNENTITLED_SUBSCRIPTION_STATE', sub);
+  }
+
+  private getIdentityEntitlement(user: UserIdentityContext): EntitlementResult | undefined {
+    if (!user?.id?.trim()) return this.denied('UNAUTHENTICATED_USER_IDENTITY');
+    const free = getFreeMvpEntitlement(user.id);
+    if (free) return free;
+    if (user.email?.toLowerCase() === 'demo@sweatfix.com' || user.role === 'Demo User') {
+      return { state: 'DEMO', hasAccess: true, isDemo: true, reason: 'DEMO_SANDBOX_ACCESS' };
+    }
+    if (user.role === 'Platform Super Admin' || user.role === 'Organization Owner') {
+      return { state: 'ACTIVE', hasAccess: true, reason: 'ADMINISTRATIVE_ROLE_ACCESS' };
+    }
+  }
+
+  private denied(reason: string, sub?: Subscription): EntitlementResult {
     return {
-      state: 'EXPIRED',
-      hasAccess: false,
-      daysRemaining: 0,
+      state: 'EXPIRED', hasAccess: false, daysRemaining: 0, reason,
+      trialEndsAt: sub?.trial_ends_at ?? null,
+      currentPeriodEnd: sub?.current_period_end ?? null,
+      tier: sub?.tier,
+    };
+  }
+
+  private allowed(state: EntitlementState, reason: string, sub: Subscription, end: number, now: number): EntitlementResult {
+    return {
+      state, hasAccess: true, reason, daysRemaining: Math.ceil((end - now) / 86_400_000),
+      trialEndsAt: sub.trial_ends_at ?? null,
+      currentPeriodEnd: sub.current_period_end,
       tier: sub.tier,
-      reason: `UNENTITLED_STATUS_${sub.status.toUpperCase()}`,
     };
   }
 }

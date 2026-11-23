@@ -14,7 +14,6 @@ const V3WorkoutPage = lazy(() => import('../v3/pages/V3WorkoutPage').then(module
 const V3CoachPage = lazy(() => import('../v3/pages/V3CoachPage').then(module => ({ default: module.V3CoachPage })));
 const V3NutritionPage = lazy(() => import('../v3/pages/V3NutritionPage').then(module => ({ default: module.V3NutritionPage })));
 const V3ProgressPage = lazy(() => import('../v3/pages/V3ProgressPage').then(module => ({ default: module.V3ProgressPage })));
-const V3BillingPage = lazy(() => import('../v3/pages/V3BillingPage').then(module => ({ default: module.V3BillingPage })));
 const V3ProfilePage = lazy(() => import('../v3/pages/V3ProfilePage').then(module => ({ default: module.V3ProfilePage })));
 const V3NotFoundPage = lazy(() => import('../v3/pages/V3NotFoundPage').then(module => ({ default: module.V3NotFoundPage })));
 
@@ -22,11 +21,7 @@ const V3NotFoundPage = lazy(() => import('../v3/pages/V3NotFoundPage').then(modu
 const LandingPage = lazy(() => import('../pages/LandingPage').then(module => ({ default: module.LandingPage })));
 const AdminDashboard = lazy(() => import('../pages/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 const AuthCallback = lazy(() => import('../pages/AuthCallback').then(module => ({ default: module.AuthCallback })));
-const MembershipRequired = lazy(() => import('../pages/MembershipRequired').then(module => ({ default: module.MembershipRequired })));
 const Login = lazy(() => import('../components/Login').then(module => ({ default: module.Login })));
-const PricingPage = lazy(() => import('../features/billing/pages/PricingPage').then(module => ({ default: module.PricingPage })));
-const CheckoutSuccessPage = lazy(() => import('../features/billing/pages/CheckoutSuccessPage').then(module => ({ default: module.CheckoutSuccessPage })));
-const CheckoutCancelPage = lazy(() => import('../features/billing/pages/CheckoutCancelPage').then(module => ({ default: module.CheckoutCancelPage })));
 
 // STRIVA V2 Gym Owner OS Pages
 const OwnerLayout = lazy(() => import('../features/owner/layout/OwnerLayout').then(module => ({ default: module.OwnerLayout })));
@@ -35,7 +30,6 @@ const OwnerMembersPage = lazy(() => import('../features/owner/pages/OwnerMembers
 const OwnerAttendancePage = lazy(() => import('../features/owner/pages/OwnerAttendancePage').then(module => ({ default: module.OwnerAttendancePage })));
 const OwnerTrainersPage = lazy(() => import('../features/owner/pages/OwnerTrainersPage').then(module => ({ default: module.OwnerTrainersPage })));
 const OwnerAnalyticsPage = lazy(() => import('../features/owner/pages/OwnerAnalyticsPage').then(module => ({ default: module.OwnerAnalyticsPage })));
-const OwnerBillingPage = lazy(() => import('../features/owner/pages/OwnerBillingPage').then(module => ({ default: module.OwnerBillingPage })));
 const OwnerAdvisorPage = lazy(() => import('../features/owner/pages/OwnerAdvisorPage').then(module => ({ default: module.OwnerAdvisorPage })));
 
 export const AppRouter: React.FC = () => {
@@ -45,8 +39,8 @@ export const AppRouter: React.FC = () => {
         <Route element={<PublicLayout />}>
           <Route path="/" element={<LandingPage />} />
           <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/membership-required" element={<MembershipRequired />} />
-          <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/membership-required" element={<ProtectedRoute><Navigate to="/v3/dashboard" replace /></ProtectedRoute>} />
+          <Route path="/pricing" element={<ProtectedRoute><Navigate to="/v3/dashboard" replace /></ProtectedRoute>} />
         </Route>
 
         <Route element={<AuthLayout />}>
@@ -61,13 +55,13 @@ export const AppRouter: React.FC = () => {
           <Route path="/v3/nutrition" element={<V3NutritionPage />} />
           <Route path="/v3/progress" element={<V3ProgressPage />} />
           <Route path="/v3/profile" element={<V3ProfilePage />} />
-          <Route path="/v3/billing" element={<V3BillingPage />} />
+          <Route path="/past-payments" element={<Navigate to="/v3/profile" replace />} />
+          <Route path="/v3/billing" element={<Navigate to="/v3/profile" replace />} />
           <Route path="/v3/*" element={<V3NotFoundPage />} />
         </Route>
 
-        {/* Supporting Protected Billing Routes */}
-        <Route path="/checkout/success" element={<ProtectedRoute><CheckoutSuccessPage /></ProtectedRoute>} />
-        <Route path="/checkout/cancel" element={<ProtectedRoute><CheckoutCancelPage /></ProtectedRoute>} />
+        <Route path="/checkout/*" element={<ProtectedRoute><Navigate to="/v3/profile" replace /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute><Navigate to="/v3/profile" replace /></ProtectedRoute>} />
 
         {/* STRIVA V2 CANONICAL GYM OWNER OS ROUTES */}
         <Route path="/owner" element={<ProtectedRoute><OwnerLayout /></ProtectedRoute>}>
@@ -78,7 +72,7 @@ export const AppRouter: React.FC = () => {
           <Route path="attendance" element={<OwnerAttendancePage />} />
           <Route path="trainers" element={<OwnerTrainersPage />} />
           <Route path="analytics" element={<OwnerAnalyticsPage />} />
-          <Route path="billing" element={<OwnerBillingPage />} />
+          <Route path="billing/*" element={<Navigate to="/owner/dashboard" replace />} />
           <Route path="*" element={<Navigate to="/owner/dashboard" replace />} />
         </Route>
 
@@ -93,8 +87,8 @@ export const AppRouter: React.FC = () => {
         <Route path="/admin/trainers" element={<Navigate to="/owner/trainers" replace />} />
         <Route path="/v3/analytics" element={<Navigate to="/owner/analytics" replace />} />
         <Route path="/admin/analytics" element={<Navigate to="/owner/analytics" replace />} />
-        <Route path="/v3/owner/billing" element={<Navigate to="/owner/billing" replace />} />
-        <Route path="/admin/billing" element={<Navigate to="/owner/billing" replace />} />
+        <Route path="/v3/owner/billing" element={<Navigate to="/owner/dashboard" replace />} />
+        <Route path="/admin/billing" element={<Navigate to="/owner/dashboard" replace />} />
 
         <Route path="/admin/*" element={
           <ProtectedRoute>

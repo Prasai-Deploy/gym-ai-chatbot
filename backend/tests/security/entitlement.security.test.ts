@@ -82,6 +82,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 
@@ -109,8 +110,8 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-trial-1',
       tier: 'pro',
       status: 'trialing',
-      billing_interval: 'month',
-      current_period_start: new Date().toISOString(),
+      interval: 'monthly',
+      current_period_start: new Date(Date.now() - 1000).toISOString(),
       current_period_end: new Date(Date.now() + 14 * 86400000).toISOString(),
       trial_started_at: new Date().toISOString(),
       trial_ends_at: new Date(Date.now() + 14 * 86400000).toISOString(),
@@ -139,7 +140,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-trial-2',
       tier: 'pro',
       status: 'trialing',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 4 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() + 10 * 86400000).toISOString(),
       trial_started_at: new Date(Date.now() - 4 * 86400000).toISOString(),
@@ -168,7 +169,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-trial-3',
       tier: 'pro',
       status: 'trialing',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 15 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() - 1 * 86400000).toISOString(),
       trial_started_at: new Date(Date.now() - 15 * 86400000).toISOString(),
@@ -198,8 +199,8 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-pro-trial',
       tier: 'pro', // tier is pro, but status is trialing!
       status: 'trialing',
-      billing_interval: 'month',
-      current_period_start: new Date().toISOString(),
+      interval: 'monthly',
+      current_period_start: new Date(Date.now() - 1000).toISOString(),
       current_period_end: new Date(Date.now() + 10 * 86400000).toISOString(),
       trial_started_at: new Date().toISOString(),
       trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
@@ -226,14 +227,17 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       id: 'sub-paid-1',
       user_id: 'usr-paid-1',
       tier: 'pro',
+      provider: 'razorpay',
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'active',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 5 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() + 25 * 86400000).toISOString(),
       trial_started_at: null,
       trial_ends_at: null,
-      provider: 'razorpay',
-      razorpay_subscription_id: 'sub_rzp_live_123',
       cancel_at_period_end: false,
       canceled_at: null,
       created_at: new Date().toISOString(),
@@ -257,13 +261,17 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       id: 'sub-cancelling-1',
       user_id: 'usr-cancelling-1',
       tier: 'elite',
+      provider: 'razorpay',
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'active',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 10 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() + 20 * 86400000).toISOString(),
       trial_started_at: null,
       trial_ends_at: null,
-      provider: 'razorpay',
       cancel_at_period_end: true,
       canceled_at: new Date().toISOString(),
       created_at: new Date().toISOString(),
@@ -287,13 +295,17 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       id: 'sub-expired-paid',
       user_id: 'usr-expired-paid',
       tier: 'pro',
+      provider: 'razorpay',
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'active',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 35 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() - 5 * 86400000).toISOString(), // ended 5 days ago
       trial_started_at: null,
       trial_ends_at: null,
-      provider: 'razorpay',
       cancel_at_period_end: false,
       canceled_at: null,
       created_at: new Date().toISOString(),
@@ -355,6 +367,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
   it('TEST 10: Client cannot specify another user\'s user_id to obtain entitlement', async () => {
     // Simulated request with spoofed body/header targeting entitled user-target-999
     const req: any = {
+      authToken: 'verified-token-fixture',
       user: { id: 'usr-attacker-1', email: 'attacker@evil.com', user_metadata: { role: 'Member' } },
       body: { user_id: 'usr-target-999', userId: 'usr-target-999', member_id: 'usr-target-999' },
       query: { userId: 'usr-target-999', user_id: 'usr-target-999' },
@@ -386,6 +399,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
   it('TEST 11: Entitlement lookup uses verified req.user.id', async () => {
     const verifiedId = 'usr-verified-42';
     const req: any = {
+      authToken: 'verified-token-fixture',
       user: { id: verifiedId, email: 'verified@striva.app', user_metadata: { role: 'Member' } },
       headers: {},
       query: {},
@@ -398,13 +412,17 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       id: 'sub-42',
       user_id: verifiedId,
       tier: 'pro',
+      provider: 'razorpay',
+      razorpay_state: 'active',
+      razorpay_subscription_id: 'sub_VerifiedFixture',
+      razorpay_payment_id: 'pay_VerifiedFixture',
+      verified_paid_at: new Date(Date.now() - 1000).toISOString(),
       status: 'active',
-      billing_interval: 'month',
-      current_period_start: new Date().toISOString(),
+      interval: 'monthly',
+      current_period_start: new Date(Date.now() - 1000).toISOString(),
       current_period_end: new Date(Date.now() + 86400000).toISOString(),
       trial_started_at: null,
       trial_ends_at: null,
-      provider: 'razorpay',
       cancel_at_period_end: false,
       canceled_at: null,
       created_at: new Date().toISOString(),
@@ -428,11 +446,8 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
   it('TEST 12: Subscription lookup failure fails closed', async () => {
     mockRepo.findSubscriptionByUserId.mockResolvedValue(fail(new Error('PostgreSQL connection timeout')));
 
-    const result = await service.getEntitlement({ id: 'usr-error-1', role: 'Member' });
-    expect(result.state).toBe('EXPIRED');
-    expect(result.hasAccess).toBe(false);
-    expect(result.daysRemaining).toBe(0);
-    expect(result.reason).toBe('DATABASE_LOOKUP_FAILURE');
+    await expect(service.getEntitlement({ id: 'usr-error-1', role: 'Member' }))
+      .rejects.toThrow('Unable to determine subscription entitlement');
   });
 
   // =========================================================================
@@ -509,6 +524,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
     };
 
     const req: any = {
+      authToken: 'verified-token-fixture',
       user: { id: 'usr-trial-1', email: 'trial@striva.app', user_metadata: { role: 'Member' } },
     };
     const next = vi.fn();
@@ -538,6 +554,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
   // =========================================================================
   it('TEST 18: Cross-tenant context cannot grant entitlement', async () => {
     const req: any = {
+      authToken: 'verified-token-fixture',
       user: { id: 'usr-unpaid-1', email: 'unpaid@striva.app', user_metadata: { role: 'Member' } },
       headers: { 'x-organization-id': 'org-vip-enterprise' },
       organizationContext: { organizationId: 'org-vip-enterprise', roleKey: 'Member' },
@@ -584,8 +601,8 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-1',
       tier: 'elite',
       status: 'incomplete',
-      billing_interval: 'year',
-      current_period_start: new Date().toISOString(),
+      interval: 'yearly',
+      current_period_start: new Date(Date.now() - 1000).toISOString(),
       current_period_end: new Date(Date.now() + 365 * 86400000).toISOString(),
       trial_started_at: null,
       trial_ends_at: null,
@@ -605,7 +622,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-2',
       tier: 'pro',
       status: 'trialing',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 20 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() - 6 * 86400000).toISOString(),
       trial_started_at: new Date(Date.now() - 20 * 86400000).toISOString(),
@@ -626,7 +643,7 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
       user_id: 'usr-3',
       tier: 'pro',
       status: 'canceled',
-      billing_interval: 'month',
+      interval: 'monthly',
       current_period_start: new Date(Date.now() - 40 * 86400000).toISOString(),
       current_period_end: new Date(Date.now() - 10 * 86400000).toISOString(),
       trial_started_at: null,
@@ -639,6 +656,6 @@ describe('STRIVA V2 — Phase 7.5C Central Entitlement Engine & Middleware Suite
     };
     const resC = service.evaluateSubscription(canceledPro, { id: 'usr-3', role: 'Member' });
     expect(resC.hasAccess).toBe(false);
-    expect(resC.state).toBe('CANCELLED');
+    expect(resC.state).toBe('EXPIRED');
   });
 });

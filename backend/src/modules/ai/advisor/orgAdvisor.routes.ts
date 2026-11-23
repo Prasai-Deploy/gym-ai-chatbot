@@ -6,9 +6,7 @@ import { OrgAdvisorController } from './orgAdvisor.controller';
 import { AgentRunner } from '../agents/AgentRunner';
 import { ToolRegistry } from '../tools/ToolRegistry';
 import { GroqProvider } from '../providers/GroqProvider';
-import { ConversationManager } from '../core/ConversationManager';
 import { B2BContextBuilder } from '../core/B2BContextBuilder';
-import { memoryEngine } from '../agents/MemoryEngine';
 import { aiUsageRepository } from '../repositories/AIUsageRepository';
 import { OrganizationRepository } from '../../organization/organization.repository';
 import { OwnerAnalyticsService } from '../../analytics/ownerAnalytics.service';
@@ -16,8 +14,6 @@ import { AttendanceRepository } from '../../attendance/attendance.repository';
 import { TrainerRepository } from '../../trainer/trainer.repository';
 import { NotificationService } from '../../notification/notification.service';
 import { notificationRepository } from '../../notification/notification.repository';
-import { OrgBillingService } from '../../billing/organization/orgBilling.service';
-import { orgBillingRepository } from '../../billing/organization/orgBilling.repository';
 import {
   GetOrganizationOverviewTool,
   GetMemberSummaryTool,
@@ -25,7 +21,6 @@ import {
   GetTrainerAssignmentsTool,
   GetRetentionSummaryTool,
   GetAttentionItemsTool,
-  GetOrganizationBillingStatusTool,
 } from '../tools/impl/B2BTrinetraTools';
 import { supabase } from '@database/supabase';
 import { env } from '@config/env';
@@ -38,7 +33,6 @@ const ownerAnalyticsSvc = new OwnerAnalyticsService(supabase);
 const attendanceRepo = new AttendanceRepository(supabase);
 const trainerRepo = new TrainerRepository(supabase);
 const notificationSvc = new NotificationService(notificationRepository);
-const orgBillingSvc = new OrgBillingService(orgBillingRepository);
 
 // 2. Dedicated B2B Tool Registry (Isolated from Consumer TRINETRA Tools)
 export const b2bToolRegistry = new ToolRegistry();
@@ -48,7 +42,6 @@ b2bToolRegistry.register(new GetAttendanceSummaryTool(ownerAnalyticsSvc, attenda
 b2bToolRegistry.register(new GetTrainerAssignmentsTool(ownerAnalyticsSvc));
 b2bToolRegistry.register(new GetRetentionSummaryTool(ownerAnalyticsSvc));
 b2bToolRegistry.register(new GetAttentionItemsTool(notificationSvc));
-b2bToolRegistry.register(new GetOrganizationBillingStatusTool(orgBillingSvc));
 
 // 3. Runtime & Advisor Wiring
 const b2bContextBuilder = new B2BContextBuilder(orgRepo);
@@ -59,15 +52,13 @@ const provider = new GroqProvider(
 );
 const b2bAgentRunner = new AgentRunner(
   provider,
-  memoryEngine,
+  undefined,
   aiUsageRepository,
   undefined, // contextBuilder for consumer is left undefined for B2B runner
   b2bToolRegistry,
   b2bContextBuilder
 );
-const convManager = new ConversationManager(supabase);
-
-const controller = new OrgAdvisorController(b2bAgentRunner, convManager);
+const controller = new OrgAdvisorController(b2bAgentRunner);
 
 // 4. Strict RBAC & Tenant Verification Middleware Pipeline
 // Authorized roles: Platform Super Admin, Organization Owner, Gym Manager.

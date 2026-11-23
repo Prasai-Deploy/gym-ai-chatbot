@@ -4,9 +4,11 @@ import { AdminService } from './services/AdminService';
 import { AdminRepository } from './repositories/AdminRepository';
 import { supabaseAdmin } from '@database/supabase';
 import { requireAuth, requireAdmin } from '@middleware/auth.middleware';
-import { tenantMiddleware } from '@middleware/tenant.middleware';
+import { requireRoles } from '@middleware/rbac.middleware';
+import { resolveTenant } from '@middleware/tenant.middleware';
 
 const router = Router();
+const tenantMiddleware = resolveTenant({ allowPlatformScope: true });
 
 /**
  * Admin routes use supabaseAdmin (service role) for administrative data access.
@@ -25,7 +27,8 @@ router.get('/dashboard-data', requireAuth, tenantMiddleware, requireAdmin, contr
 router.get('/members', requireAuth, tenantMiddleware, requireAdmin, controller.getMembers);
 router.get('/plans', requireAuth, tenantMiddleware, requireAdmin, controller.getPlans);
 router.get('/membership-plans', requireAuth, tenantMiddleware, requireAdmin, controller.getMembershipPlans);
-router.post('/assign-plan', requireAuth, tenantMiddleware, requireAdmin, controller.assignPlan);
+// This legacy assignment is stored by user ID without an organization key.
+router.post('/assign-plan', requireAuth, requireRoles(['Platform Super Admin']), controller.assignPlan);
 
 
 export const adminRouter = router;

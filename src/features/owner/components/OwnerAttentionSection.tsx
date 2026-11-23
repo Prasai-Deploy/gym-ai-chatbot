@@ -14,7 +14,6 @@ const VALID_OWNER_DESTINATIONS = new Set([
   '/owner/attendance',
   '/owner/trainers',
   '/owner/analytics',
-  '/owner/billing',
 ]);
 
 const severityOrder: Record<string, number> = {

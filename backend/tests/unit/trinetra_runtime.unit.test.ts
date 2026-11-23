@@ -97,7 +97,7 @@ vi.mock('../../src/database/supabase', () => {
       };
     }),
   };
-  return { supabase: mockDb, supabaseAdmin: mockDb };
+  return { supabase: mockDb, supabaseAdmin: mockDb, createUserClient: () => mockDb };
 });
 
 describe('Phase 6A — TRINETRA Runtime & AI Operating System Suite', () => {

@@ -18,3 +18,10 @@ export const supabaseAdmin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE
     persistSession: false,
   },
 });
+
+/** Use the request's verified access token for PostgREST operations protected by RLS. */
+export function createUserClient(accessToken: string) {
+  return createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
+    accessToken: async () => accessToken,
+  });
+}

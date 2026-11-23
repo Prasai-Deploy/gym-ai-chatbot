@@ -23,7 +23,6 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
   const statusOptions: Array<{ id: 'all' | 'active' | 'trial' | 'inactive'; label: string }> = [
     { id: 'all', label: 'All Status' },
     { id: 'active', label: 'Active' },
-    { id: 'trial', label: 'Trial' },
     { id: 'inactive', label: 'Inactive' },
   ];
 

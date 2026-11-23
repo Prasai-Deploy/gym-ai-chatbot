@@ -28,6 +28,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
             return {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
               order: vi.fn().mockResolvedValue({ data: mockMeals, error: null }),
             };
           }
@@ -35,6 +36,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
             return {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
               order: vi.fn().mockResolvedValue({
                 data: [
                   { id: 1, amount_ml: 500, created_at: '2026-10-12T09:00:00Z' },
@@ -44,7 +46,8 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
               }),
             };
           }
-          return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) };
+          return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) };
         }),
       } as any;
 
@@ -76,6 +79,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
               eq: vi.fn().mockImplementation((col: string, val: any) => {
                 queriedColumn = col;
                 return {
+                  gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
                   order: vi.fn().mockResolvedValue({
                     data: [{ id: 1, amount_ml: 500, created_at: '2026-10-12T10:00:00Z' }],
                     error: null,
@@ -118,6 +122,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
         from: vi.fn().mockReturnValue({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
           order: vi.fn().mockResolvedValue({
             data: null,
             error: { code: '50000', message: 'connection pool timeout during nutrition query' },
@@ -153,6 +158,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
             })),
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
             order: vi.fn().mockResolvedValue({
               data: [{ id: 'plan-101', user_id: userId, title: 'Hypertrophy Block 1' }],
               error: null,
@@ -174,11 +180,13 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
     it('enforces session lifecycle transitions and rejects modifications to terminal sessions', async () => {
       let sessionState: string = 'started';
       const mockSupabase = {
+        rpc: vi.fn(async () => { sessionState = 'completed'; return { data: { id: 'session-201', user_id: userId, state: sessionState }, error: null }; }),
         from: vi.fn().mockImplementation((table: string) => {
           if (table === 'v2_workout_sessions') {
             return {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
               single: vi.fn().mockImplementation(async () => ({
                 data: { id: 'session-201', user_id: userId, state: sessionState },
                 error: null,
@@ -187,6 +195,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
                 sessionState = updateData.state;
                 return {
                   eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
                   select: vi.fn().mockReturnThis(),
                   single: vi.fn().mockResolvedValue({
                     data: { id: 'session-201', user_id: userId, state: sessionState },
@@ -230,6 +239,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
         from: vi.fn().mockReturnValue({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({
             data: { id: 'session-201', user_id: otherUserId, state: 'started' },
             error: null,
@@ -253,6 +263,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
         from: vi.fn().mockReturnValue({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({
             data: { id: 'session-999', user_id: otherUserId, state: 'started' },
             error: null,
@@ -278,6 +289,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
       const mockIdentity: any = {
         getProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { email: 'athlete@example.com', full_name: 'Athlete' } }),
         getFitnessProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { level: 'advanced' } }),
+        getPreferences: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { unit_system: 'metric' } }),
       };
 
       const mockWorkout: any = {
@@ -299,6 +311,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
         from: vi.fn().mockReturnValue({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
           order: vi.fn().mockReturnThis(),
           limit: vi.fn().mockReturnThis(),
           maybeSingle: vi.fn().mockResolvedValue({ data: null }),
@@ -323,6 +336,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
       const mockIdentity: any = {
         getProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { email: 'athlete@example.com', full_name: 'Athlete' } }),
         getFitnessProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { level: 'advanced' } }),
+        getPreferences: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { unit_system: 'metric' } }),
       };
 
       // Injected failure in workout service
@@ -344,6 +358,7 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
         from: vi.fn().mockReturnValue({
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
+              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
           order: vi.fn().mockReturnThis(),
           limit: vi.fn().mockReturnThis(),
           maybeSingle: vi.fn().mockResolvedValue({ data: null }),

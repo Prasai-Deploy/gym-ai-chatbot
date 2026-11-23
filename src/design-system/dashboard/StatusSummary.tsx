@@ -19,7 +19,8 @@ export const StatusSummary: React.FC<StatusSummaryProps> = React.memo(({
   onOpenNutrition,
   className,
 }) => {
-  const totalWaterMl = nutritionData?.totalWaterMl || 0;
+  const totalWaterMl = nutritionData?.totalWaterMl;
+  const waterUnavailable = !nutritionData || nutritionData.hydrationAvailable === false || totalWaterMl == null;
   const totalCalories = nutritionData?.totalCalories || 0;
   const totalProtein = nutritionData?.totalProtein || 0;
   const mealCount = Array.isArray(nutritionData?.meals) ? nutritionData.meals.length : 0;
@@ -43,7 +44,7 @@ export const StatusSummary: React.FC<StatusSummaryProps> = React.memo(({
                   WATER
                 </span>
                 <span className="text-xl font-bold text-white font-sans">
-                  {totalWaterMl > 0 ? `${totalWaterMl} mL` : '0 mL logged'}
+                  {waterUnavailable ? 'Water history unavailable' : totalWaterMl > 0 ? `${totalWaterMl} mL` : '0 mL logged'}
                 </span>
               </div>
             </div>
@@ -61,7 +62,7 @@ export const StatusSummary: React.FC<StatusSummaryProps> = React.memo(({
           </div>
 
           <p className="text-xs text-slate-400 font-sans">
-            {totalWaterMl > 0
+            {waterUnavailable ? 'Open Nutrition to retry loading your water history.' : totalWaterMl > 0
               ? `${totalWaterMl} mL recorded today.`
               : `Tap the button above to log your water intake.`}
           </p>

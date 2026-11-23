@@ -21,7 +21,7 @@ export const CheckoutSuccessPage: React.FC = () => {
       const status = await entitlementApi.getStatus();
       setEntitlement(status);
     } catch (err: any) {
-      console.error('[CheckoutSuccess] Error checking status:', err);
+      setEntitlement(null);
       setError('Unable to confirm subscription state right now. Please check your billing dashboard.');
     } finally {
       setLoading(false);
@@ -32,7 +32,7 @@ export const CheckoutSuccessPage: React.FC = () => {
     checkStatus();
   }, []);
 
-  const isConfirmed = entitlement?.hasAccess && (entitlement.state === 'ACTIVE' || entitlement.state === 'TRIAL');
+  const isConfirmed = entitlement?.hasVerifiedPaidAccess === true;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 font-sans">
@@ -66,14 +66,14 @@ export const CheckoutSuccessPage: React.FC = () => {
               ? 'Synchronizing your subscription with STRIVA authorization services...'
               : isConfirmed
               ? 'Your STRIVA membership is confirmed. Full access to Coach, Workout, Nutrition, and Progress is active.'
-              : 'Your payment was received and is synchronizing with STRIVA. If access does not unlock immediately, please refresh your billing status.'}
+              : 'Paid access will appear here after STRIVA verifies the subscription payment.'}
           </p>
           {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
         </div>
 
         <div className="flex flex-col gap-2.5 pt-2">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate('/v3/dashboard')}
             className="w-full py-3.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold rounded-xl shadow-lg shadow-orange-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Go to Dashboard</span>

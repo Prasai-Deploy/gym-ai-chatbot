@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '../../../context/AuthContext';
 import { organizationApi } from '../../../api/organizationApi';
 
 export interface OwnerAttentionItem {
@@ -19,6 +20,7 @@ export interface OwnerOverviewMetrics {
 }
 
 export interface OwnerOverviewData {
+  viewerRole: string;
   organization: {
     id: string;
     name: string;
@@ -58,8 +60,10 @@ export interface OwnerOverviewData {
 }
 
 export function useOwnerOverview() {
+  const { user } = useAuth();
   return useQuery<OwnerOverviewData>({
-    queryKey: ['owner', 'overview'],
+    queryKey: ['owner', 'overview', user?.id],
+    enabled: Boolean(user?.id),
     queryFn: async () => {
       const res: any = await organizationApi.getOverview();
       return res?.data || res;

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { WorkoutProgramService } from '../services/WorkoutProgramService';
-import { CreateProgramSchema } from '../domain/WorkoutSchemas';
+import { CreateProgramSchema, PublishProgramSchema } from '../domain/WorkoutSchemas';
 import { ValidationError } from '@errors/AppError';
 
 export class AdminWorkoutController {
@@ -25,7 +25,11 @@ export class AdminWorkoutController {
 
   public publishVersion = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { programId, versionId } = req.params;
+      const parsed = PublishProgramSchema.safeParse(req.params);
+      if (!parsed.success) {
+        throw new ValidationError('Invalid program or version ID', parsed.error.format());
+      }
+      const { programId, versionId } = parsed.data;
       const result = await this.programService.publishProgramVersion(programId, versionId);
       if (result.isFailure()) throw result.error;
       

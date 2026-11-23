@@ -38,6 +38,33 @@ export const CreateProgramSchema = z.object({
 });
 export type CreateProgramDTO = z.infer<typeof CreateProgramSchema>;
 
+export const PublishProgramSchema = z.object({
+  programId: z.string().uuid(),
+  versionId: z.string().uuid(),
+});
+
+export const PlanExerciseSchema = z.object({
+  exercise_id: z.string().uuid(),
+  target_sets: z.number().int().min(1).max(20),
+  target_reps: z.number().int().min(1).max(100),
+});
+export const PlanScheduleSchema = z.object({ exercises: z.array(PlanExerciseSchema).min(1).max(50) })
+  .refine(value => new Set(value.exercises.map(e => e.exercise_id)).size === value.exercises.length, 'Exercises must be unique');
+export const StartSessionSchema = z.object({ planId: z.string().uuid().optional(), title: z.string().trim().min(1).max(255).optional() });
+export const LogSetSchema = z.object({
+  sessionId: z.string().min(1), exercise_id: z.string().uuid().nullable().optional(),
+  set_number: z.number().int().min(1).max(100).optional(),
+  weight_kg: z.number().min(0).max(1000), reps: z.number().int().min(0).max(1000),
+  rpe: z.number().min(1).max(10).nullable().optional(),
+});
+
+export const MemberPlanSchema = z.object({
+  title: z.string().trim().min(1).max(255).optional(),
+  description: z.string().max(2000).nullable().optional(),
+  schedule: PlanScheduleSchema.optional(),
+  is_active: z.boolean().optional(),
+});
+
 // -- EXECUTION --
 export const StateTransitionSchema = z.object({
   state: WorkoutStateSchema,

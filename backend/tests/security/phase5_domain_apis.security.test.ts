@@ -27,8 +27,10 @@ vi.mock('../../src/database/supabase', () => {
         upsert: vi.fn().mockReturnThis(),
         delete: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        in: vi.fn().mockReturnThis(),
         order: vi.fn().mockReturnThis(),
         limit: vi.fn().mockReturnThis(),
+        range: vi.fn().mockReturnThis(),
         single: vi.fn().mockImplementation(async () => {
           if (table === 'profiles') {
             return { data: { id: 'usr-member-a', email: 'member.a@striva.app', full_name: 'Member A' }, error: null };
@@ -54,7 +56,7 @@ vi.mock('../../src/database/supabase', () => {
           if (table === 'water_logs') {
             return { data: { id: 'wat-101', user_id: 'usr-member-a', amount_ml: 250 }, error: null };
           }
-          return { data: null, error: { code: 'PGRST116', message: 'Not found' } };
+          return { data: null, error: null };
         }),
         maybeSingle: vi.fn().mockImplementation(async () => {
           if (table === 'subscriptions') {
@@ -64,8 +66,13 @@ vi.mock('../../src/database/supabase', () => {
                 user_id: 'usr-member-a',
                 tier: 'pro',
                 interval: 'monthly',
+                provider: 'razorpay',
+                razorpay_state: 'active',
+                razorpay_subscription_id: 'sub_VerifiedFixture',
+                razorpay_payment_id: 'pay_VerifiedFixture',
+                verified_paid_at: new Date(Date.now() - 1000).toISOString(),
                 status: 'active',
-                current_period_start: new Date().toISOString(),
+                current_period_start: new Date(Date.now() - 1000).toISOString(),
                 current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
                 cancel_at_period_end: false,
               },
@@ -79,7 +86,7 @@ vi.mock('../../src/database/supabase', () => {
         }),
         then: vi.fn().mockImplementation((resolve) => {
           if (table === 'organization_members') {
-            return resolve({ data: [{ organization_id: 'org-alpha', role: 'Member', user_id: 'usr-member-a' }], error: null });
+            return resolve({ data: [{ organization_id: 'org-alpha', role: 'Member', user_id: 'usr-member-a', status: 'active' }], error: null });
           }
           if (table === 'organizations') {
             return resolve({ data: [{ id: 'org-alpha', name: 'Alpha Gym' }], error: null });
@@ -107,6 +114,7 @@ vi.mock('../../src/database/supabase', () => {
   return {
     supabase: mockDb,
     supabaseAdmin: mockDb,
+    createUserClient: () => mockDb,
   };
 });
 

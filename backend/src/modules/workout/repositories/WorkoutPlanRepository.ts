@@ -20,6 +20,16 @@ export class WorkoutPlanRepository extends BaseRepository<WorkoutPlanRecord> {
     super(supabase, 'v2_workout_plans');
   }
 
+  public async getExerciseLibrary(): Promise<Result<Array<{ id: string; name: string }>, AppError>> {
+    const { data, error } = await this.supabase.from('exercises').select('id,name').order('name').limit(500);
+    return error ? fail(new AppError('Unable to load exercise library', 500)) : ok(data ?? []);
+  }
+
+  public async getCatalogExercises(ids: string[]): Promise<Result<Array<{ id: string; name: string }>, AppError>> {
+    const { data, error } = await this.supabase.from('exercises').select('id,name').in('id', ids);
+    return error ? fail(new AppError('Unable to load exercise library', 500)) : ok(data ?? []);
+  }
+
   public async getPlansForUser(userId: string): Promise<Result<WorkoutPlanRecord[], AppError>> {
     try {
       const { data, error } = await this.supabase

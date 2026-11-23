@@ -1,4 +1,5 @@
 import { supabase as defaultSupabase } from '@database/supabase';
+import { ForbiddenError } from '@errors/AppError';
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
   Organization,
@@ -18,6 +19,21 @@ import {
 
 export class OrganizationRepository {
   constructor(private readonly supabase: SupabaseClient = defaultSupabase) {}
+
+  async getAuthorizationMemberships(userId: string) {
+    const [memberships, ownedOrganizations] = await Promise.all([
+      this.supabase.from('organization_members').select('organization_id, user_id, role, status').eq('user_id', userId),
+      this.supabase.from('organizations').select('id, owner_id').eq('owner_id', userId),
+    ]);
+
+    if (memberships.error || ownedOrganizations.error) {
+      throw new ForbiddenError('Unable to verify organization membership');
+    }
+    return {
+      memberships: (memberships.data ?? []).filter((member) => member.user_id === userId),
+      ownedOrganizations: (ownedOrganizations.data ?? []).filter((org) => org.owner_id === userId),
+    };
+  }
 
   async findById(orgId: string): Promise<Organization | null> {
     const { data, error } = await this.supabase
@@ -70,7 +86,7 @@ export class OrganizationRepository {
   async getStaff(orgId: string): Promise<any[]> {
     const { data: memberStaff, error } = await this.supabase
       .from('organization_members')
-      .select('*, profiles(*)')
+      .select('*, profiles(id, email, full_name, avatar_url)')
       .eq('organization_id', orgId)
       .neq('role', 'Member');
 
@@ -89,7 +105,7 @@ export class OrganizationRepository {
   async getUserOrganizations(userId: string): Promise<Organization[]> {
     const { data: memberOrgs, error: memberErr } = await this.supabase
       .from('organization_members')
-      .select('organization_id, organizations(*)')
+      .select('organization_id, status, organizations(*)')
       .eq('user_id', userId);
 
     const { data: ownedOrgs, error: ownerErr } = await this.supabase
@@ -100,7 +116,7 @@ export class OrganizationRepository {
     const orgs: Organization[] = [];
     if (!memberErr && memberOrgs) {
       memberOrgs.forEach((mo: any) => {
-        if (mo.organizations) orgs.push(mo.organizations as Organization);
+        if (mo.status === 'active' && mo.organizations) orgs.push(mo.organizations as Organization);
       });
     }
     if (!ownerErr && ownedOrgs) {
@@ -135,7 +151,7 @@ export class OrganizationRepository {
   async getMember(orgId: string, userId: string): Promise<OrganizationMember | null> {
     const { data, error } = await this.supabase
       .from('organization_members')
-      .select('*, profiles(*)')
+      .select('*, profiles(id, email, full_name, avatar_url)')
       .eq('organization_id', orgId)
       .eq('user_id', userId)
       .single();
@@ -167,32 +183,11 @@ export class OrganizationRepository {
     const statusFilter = options.status;
     const roleFilter = options.role?.trim();
 
-    // 1. If search is provided, look up candidate user IDs in profiles
-    let matchingUserIds: string[] | null = null;
-    if (search && search.length > 0) {
-      const { data: matchedProfiles, error: profError } = await this.supabase
-        .from('profiles')
-        .select('id')
-        .or(`full_name.ilike.%${search}%,email.ilike.%${search}%`);
-
-      if (profError || !matchedProfiles || matchedProfiles.length === 0) {
-        return {
-          items: [],
-          pagination: { total: 0, page, limit, totalPages: 0 },
-        };
-      }
-      matchingUserIds = matchedProfiles.map((p: any) => p.id);
-    }
-
-    // 2. Fetch all candidate organization_members for this org
+    // Fetch candidate memberships before reading any profile data.
     let query = this.supabase
       .from('organization_members')
       .select('*, profiles(id, email, full_name, avatar_url, timezone), location:organization_locations(id, name)')
       .eq('organization_id', orgId);
-
-    if (matchingUserIds !== null) {
-      query = query.in('user_id', matchingUserIds);
-    }
 
     if (roleFilter && roleFilter !== 'all') {
       query = query.eq('role', roleFilter);
@@ -212,8 +207,7 @@ export class OrganizationRepository {
 
     // 3. Batch fetch profiles if not embedded by PostgREST
     const profileMap = new Map<string, any>();
-    const hasEmbeddedProfiles = Boolean(rawMembers[0]?.profiles?.email);
-    if (!hasEmbeddedProfiles && userIds.length > 0) {
+    if (rawMembers.some((member) => !member.profiles) && userIds.length > 0) {
       const { data: profilesData } = await this.supabase
         .from('profiles')
         .select('id, email, full_name, avatar_url, timezone')
@@ -223,19 +217,7 @@ export class OrganizationRepository {
       }
     }
 
-    // 4. Batch fetch subscription state for real status derivation
-    const subMap = new Map<string, any>();
-    if (userIds.length > 0) {
-      const { data: subsData } = await this.supabase
-        .from('subscriptions')
-        .select('user_id, status, tier, trial_started_at, trial_ends_at, current_period_end')
-        .in('user_id', userIds);
-      if (subsData) {
-        subsData.forEach((s: any) => subMap.set(s.user_id, s));
-      }
-    }
-
-    // 5. Batch fetch latest attendance check-in for last activity
+    // Batch fetch latest attendance check-in for last activity.
     const activityMap = new Map<string, string>();
     if (userIds.length > 0) {
       const { data: attendanceData } = await this.supabase
@@ -253,26 +235,9 @@ export class OrganizationRepository {
       }
     }
 
-    // 6. Map to canonical MemberListItem with authoritative status
-    const now = new Date();
+    // Preserve the existing status buckets using the organization membership row.
     const mappedItems: MemberListItem[] = rawMembers.map((m: any) => {
-      const profile = hasEmbeddedProfiles ? m.profiles : profileMap.get(m.user_id);
-      const sub = subMap.get(m.user_id);
-
-      const isTrial =
-        sub?.status === 'trialing' ||
-        Boolean(sub?.trial_ends_at && new Date(sub.trial_ends_at) > now);
-
-      let computedStatus: 'active' | 'trial' | 'inactive' = 'inactive';
-      if (m.status === 'inactive' || m.status === 'suspended') {
-        computedStatus = 'inactive';
-      } else if (isTrial) {
-        computedStatus = 'trial';
-      } else if (sub?.status === 'active') {
-        computedStatus = 'active';
-      } else {
-        computedStatus = 'inactive';
-      }
+      const profile = m.profiles ?? profileMap.get(m.user_id);
 
       return {
         id: m.id,
@@ -281,10 +246,10 @@ export class OrganizationRepository {
         email: profile?.email || '',
         avatarUrl: profile?.avatar_url || null,
         role: m.role || 'Member',
-        status: computedStatus,
-        membershipTier: sub?.tier || null,
-        isTrial,
-        trialEndsAt: sub?.trial_ends_at || null,
+        status: m.status === 'active' ? 'active' : 'inactive',
+        membershipTier: null,
+        isTrial: false,
+        trialEndsAt: null,
         joinedAt: m.created_at,
         lastActivityAt: activityMap.get(m.user_id) || null,
         locationId: m.location_id || null,
@@ -292,11 +257,14 @@ export class OrganizationRepository {
       };
     });
 
-    // 7. Filter by computed status if requested
-    const filteredItems =
-      statusFilter && statusFilter !== 'all'
-        ? mappedItems.filter((item) => item.status === statusFilter)
-        : mappedItems;
+    const searchText = search?.toLowerCase();
+    const filteredItems = mappedItems.filter((item) => {
+      const matchesSearch = !searchText ||
+        item.name.toLowerCase().includes(searchText) ||
+        item.email.toLowerCase().includes(searchText);
+      const matchesStatus = !statusFilter || statusFilter === 'all' || item.status === statusFilter;
+      return matchesSearch && matchesStatus;
+    });
 
     // 8. Paginate stably
     const total = filteredItems.length;
@@ -339,12 +307,6 @@ export class OrganizationRepository {
       profile = profData;
     }
 
-    const { data: sub } = await this.supabase
-      .from('subscriptions')
-      .select('status, tier, trial_started_at, trial_ends_at, current_period_end')
-      .eq('user_id', member.user_id)
-      .maybeSingle();
-
     let fitnessSummary: { level: string | null; primaryGoal: string | null } | null = null;
     const { data: fitnessData } = await this.supabase
       .from('v2_fitness_profiles')
@@ -380,21 +342,7 @@ export class OrganizationRepository {
 
     const lastCheckInAt = attendances?.[0]?.check_in_time || null;
 
-    const now = new Date();
-    const isTrial =
-      sub?.status === 'trialing' ||
-      Boolean(sub?.trial_ends_at && new Date(sub.trial_ends_at) > now);
-
-    let computedStatus: 'active' | 'trial' | 'inactive' = 'inactive';
-    if (member.status === 'inactive' || member.status === 'suspended') {
-      computedStatus = 'inactive';
-    } else if (isTrial) {
-      computedStatus = 'trial';
-    } else if (sub?.status === 'active') {
-      computedStatus = 'active';
-    } else {
-      computedStatus = 'inactive';
-    }
+    const status = member.status === 'active' ? 'active' : 'inactive';
 
     return {
       id: member.id,
@@ -405,17 +353,17 @@ export class OrganizationRepository {
       avatarUrl: profile?.avatar_url || null,
       timezone: profile?.timezone || 'UTC',
       role: member.role || 'Member',
-      status: computedStatus,
+      status,
       joinedAt: member.created_at,
       locationId: member.location_id || null,
       locationName: member.location?.name || null,
       membership: {
-        status: computedStatus,
-        tier: sub?.tier || null,
-        isTrial,
-        trialStartedAt: sub?.trial_started_at || null,
-        trialEndsAt: sub?.trial_ends_at || null,
-        currentPeriodEnd: sub?.current_period_end || null,
+        status,
+        tier: null,
+        isTrial: false,
+        trialStartedAt: null,
+        trialEndsAt: null,
+        currentPeriodEnd: null,
       },
       fitnessSummary,
       activitySummary: {

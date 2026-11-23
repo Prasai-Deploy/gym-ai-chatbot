@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../components/Modal';
 import { SearchBar } from '../components/SearchBar';
-import { Dumbbell, Bot, Flame, PieChart, CreditCard, User, Sparkles, ArrowRight } from '../icons';
+import { Dumbbell, Bot, Flame, PieChart, User, Sparkles, ArrowRight } from '../icons';
 import { cn } from '../tokens';
 
 export interface CommandItem {
@@ -32,7 +32,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(({
     { id: '3', category: 'Navigation', title: 'Workouts & Exercises', subtitle: 'Log routines, sets, and reps', icon: <Flame className="w-4 h-4 text-amber-400" />, path: '/v3/workout' },
     { id: '4', category: 'Navigation', title: 'Nutrition & Macros', subtitle: 'Track calories, protein, and meal plans', icon: <PieChart className="w-4 h-4 text-emerald-400" />, path: '/v3/nutrition' },
     { id: '5', category: 'Navigation', title: 'Progress & Analytics', subtitle: 'Strength progression graphs and trends', icon: <Sparkles className="w-4 h-4 text-cyan-400" />, path: '/v3/progress' },
-    { id: '6', category: 'Navigation', title: 'Membership & Billing', subtitle: 'Manage plan, payment methods, receipts', icon: <CreditCard className="w-4 h-4 text-purple-400" />, path: '/v3/billing' },
     { id: '7', category: 'Navigation', title: 'User Profile Settings', subtitle: 'Update stats, weight, target goals', icon: <User className="w-4 h-4 text-slate-400" />, path: '/v3/profile' },
   ];
 

@@ -28,16 +28,17 @@ export const ProfilePreferences: React.FC<ProfilePreferencesProps> = React.memo(
     setNotifications(initialNotifications);
   }, [initialNotifications]);
 
-  const handleUnitChange = (newUnit: 'metric' | 'imperial') => {
-    setUnits(newUnit);
-    onSavePreferences?.(newUnit, notifications);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (unit: 'metric' | 'imperial', alerts: boolean) => {
+    if (busy) return;
+    setBusy(true); setError('');
+    try { await onSavePreferences?.(unit, alerts); setUnits(unit); setNotifications(alerts); }
+    catch (err: any) { setError(err.message || 'Preferences were not saved.'); }
+    finally { setBusy(false); }
   };
-
-  const handleNotificationChange = () => {
-    const nextVal = !notifications;
-    setNotifications(nextVal);
-    onSavePreferences?.(units, nextVal);
-  };
+  const handleUnitChange = (unit: 'metric' | 'imperial') => void save(unit, notifications);
+  const handleNotificationChange = () => void save(units, !notifications);
 
   return (
     <div className={cn('w-full rounded-2xl bg-[#11141D] border border-white/[0.07] p-5 sm:p-6 flex flex-col gap-4 select-none shadow-sm', className)}>
@@ -48,6 +49,7 @@ export const ProfilePreferences: React.FC<ProfilePreferencesProps> = React.memo(
         </span>
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       <div className="flex flex-col divide-y divide-white/[0.05]">
         {/* Theme Toggle */}
         <div className="flex items-center justify-between py-2.5 min-h-[44px]">
@@ -69,7 +71,7 @@ export const ProfilePreferences: React.FC<ProfilePreferencesProps> = React.memo(
         <div className="flex items-center justify-between py-2.5 min-h-[44px]">
           <div className="flex flex-col">
             <span className="text-xs font-medium text-white">Measurement Units</span>
-            <span className="text-[11px] text-slate-400">Used across workouts and metrics</span>
+            <span className="text-[11px] text-slate-400">Saved preference; workout entry currently uses kg.</span>
           </div>
           <div className="flex items-center p-1 rounded-xl bg-white/[0.04] border border-white/[0.06]">
             <button
@@ -98,8 +100,8 @@ export const ProfilePreferences: React.FC<ProfilePreferencesProps> = React.memo(
         {/* Notifications Toggle */}
         <div className="flex items-center justify-between py-2.5 min-h-[44px]">
           <div className="flex flex-col">
-            <span className="text-xs font-medium text-white">Daily Workout & Hydration Alerts</span>
-            <span className="text-[11px] text-slate-400">Push reminders from TRINETRA</span>
+            <span className="text-xs font-medium text-white">Notification preference</span>
+            <span className="text-[11px] text-slate-400">Saved preference; delivery requires configured notifications.</span>
           </div>
           <button
             type="button"

@@ -1,6 +1,8 @@
+/** Retained monetization compatibility; active consumer pages do not depend on this module. */
 import { httpClient } from './httpClient';
 
 export type EntitlementState =
+  | 'MVP_FREE'
   | 'DEMO'
   | 'TRIAL'
   | 'ACTIVE'
@@ -12,13 +14,16 @@ export interface EntitlementLimits {
   ai_queries_daily: number;
   ai_plans_monthly: number;
   pt_assignment: boolean;
-  history_days: number;
+  history_days: number | null;
   [key: string]: any;
 }
 
 export interface EntitlementInfo {
+  productMode: 'mvp_free' | 'subscription';
+  consumerBillingEnabled: boolean;
   state: EntitlementState;
   hasAccess: boolean;
+  hasVerifiedPaidAccess: boolean;
   daysRemaining: number;
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
@@ -37,8 +42,11 @@ export const entitlementApi = {
     // If backend returns { success: true, data: { ... } }, res.data contains the payload.
     const data = res?.data || res;
     return {
+      productMode: data.productMode,
+      consumerBillingEnabled: data.consumerBillingEnabled === true,
       state: data.state,
-      hasAccess: Boolean(data.hasAccess),
+      hasAccess: data.hasAccess === true,
+      hasVerifiedPaidAccess: data.hasVerifiedPaidAccess === true,
       daysRemaining: typeof data.daysRemaining === 'number' ? data.daysRemaining : 0,
       trialEndsAt: data.trialEndsAt || null,
       currentPeriodEnd: data.currentPeriodEnd || null,

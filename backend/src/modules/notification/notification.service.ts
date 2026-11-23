@@ -5,7 +5,7 @@ import {
   NotificationListQuery,
   OrgNotificationSeverity,
 } from './notification.types';
-import { NotFoundError, ForbiddenError } from '@errors/AppError';
+import { NotFoundError } from '@errors/AppError';
 import { logger } from '@logger/index';
 
 export class NotificationService {
@@ -18,73 +18,10 @@ export class NotificationService {
    */
   public async evaluateOperationalEvents(
     orgId: string,
-    role: string = 'Organization Owner'
+    _role: string = 'Organization Owner'
   ): Promise<OrgAttentionItem[]> {
-    const isOwnerOrSuperAdmin = role === 'Organization Owner' || role === 'Platform Super Admin';
     const attentionItems: OrgAttentionItem[] = [];
     const today = new Date().toISOString().split('T')[0];
-
-    // 1. EVALUATE B2B SUBSCRIPTION STATE (Restricted to Owner/SuperAdmin)
-    if (isOwnerOrSuperAdmin) {
-      try {
-        const subscription = await this.repository.getSubscription(orgId);
-        if (subscription && subscription.status === 'past_due') {
-          const item = await this.repository.upsertDeduplicatedNotification({
-            organization_id: orgId,
-            recipient_role: 'Organization Owner',
-            type: 'billing_past_due',
-            severity: 'critical',
-            title: 'Subscription Payment Past Due',
-            message: 'Your organization subscription payment has failed. Update billing credentials to prevent service interruption.',
-            action_path: '/owner/billing',
-            action_label: 'Resolve Billing',
-            resource_type: 'subscription',
-            resource_id: subscription.id,
-            deduplication_key: `org:${orgId}:billing_past_due`,
-          });
-
-          attentionItems.push({
-            id: item.id || `billing-past-due-${orgId}`,
-            severity: 'critical',
-            title: item.title,
-            message: item.message,
-            actionPath: item.action_path || '/owner/billing',
-            actionLabel: item.action_label || 'Resolve Billing',
-            resourceType: 'subscription',
-            resourceId: subscription.id,
-            createdAt: item.created_at || new Date().toISOString(),
-            deduplicationKey: `org:${orgId}:billing_past_due`,
-          });
-        } else if (!subscription || subscription.status === 'none' || subscription.status === 'pending_checkout') {
-          const item = await this.repository.upsertDeduplicatedNotification({
-            organization_id: orgId,
-            recipient_role: 'Organization Owner',
-            type: 'billing_pending_setup',
-            severity: 'warning',
-            title: 'Subscription Setup Required',
-            message: 'Your facility does not have an active billing plan. Configure a plan to unlock multi-location and capacity features.',
-            action_path: '/owner/billing',
-            action_label: 'Configure Plan',
-            resource_type: 'subscription',
-            deduplication_key: `org:${orgId}:billing_pending_setup`,
-          });
-
-          attentionItems.push({
-            id: item.id || `billing-setup-${orgId}`,
-            severity: 'warning',
-            title: item.title,
-            message: item.message,
-            actionPath: item.action_path || '/owner/billing',
-            actionLabel: item.action_label || 'Configure Plan',
-            resourceType: 'subscription',
-            createdAt: item.created_at || new Date().toISOString(),
-            deduplicationKey: `org:${orgId}:billing_pending_setup`,
-          });
-        }
-      } catch (err: any) {
-        logger.warn(`[NotificationService] Error evaluating subscription events for org ${orgId}: ${err?.message}`);
-      }
-    }
 
     // 2. EVALUATE UNCLOSED ATTENDANCE SESSIONS (> 8 hours)
     try {
@@ -270,17 +207,11 @@ export class NotificationService {
     orgId: string,
     notificationId: string,
     userId: string,
-    role: string
+    _role: string
   ): Promise<OrgNotification> {
     const existing = await this.repository.getNotificationById(orgId, notificationId);
-    if (!existing) {
+    if (!existing || existing.type.toLowerCase().startsWith('billing')) {
       throw new NotFoundError('Notification not found');
-    }
-
-    // RBAC: Non-owners cannot interact with billing notifications
-    const isOwnerOrSuperAdmin = role === 'Organization Owner' || role === 'Platform Super Admin';
-    if (existing.type.startsWith('billing_') && !isOwnerOrSuperAdmin) {
-      throw new ForbiddenError('Access denied');
     }
 
     const updated = await this.repository.markAsRead(orgId, notificationId, userId);

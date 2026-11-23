@@ -75,7 +75,7 @@ vi.mock('../../src/database/supabase', () => {
               user: {
                 id: 'usr-superadmin-1',
                 email: 'admin@striva.app',
-                user_metadata: { role: 'Platform Super Admin' },
+                app_metadata: { role: 'Platform Super Admin' },
               },
             },
             error: null,
@@ -557,10 +557,11 @@ describe('Phase 9A — Resolve Organization Membership RLS Recursion Suite (Phas
       expect(res.body.success).toBe(false);
     });
 
-    it('TEST 35: Platform Super Admin retains global management authorization (200 OK)', async () => {
+    it('TEST 35: Platform Super Admin can select an organization for tenant management (200 OK)', async () => {
       const res = await (request as any)(app)
         .get('/api/v1/organizations/current/members')
-        .set('Authorization', 'Bearer token-superadmin');
+        .set('Authorization', 'Bearer token-superadmin')
+        .set('x-organization-id', 'org-titan-1');
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -744,9 +745,9 @@ describe('Phase 9A — Resolve Organization Membership RLS Recursion Suite (Phas
       expect(readHistoryIndex).toBeGreaterThan(beginIndex);
     });
 
-    it('TEST 44: Original migration error is logged before ROLLBACK to prevent masking on connection failure', () => {
+    it('TEST 44: Redacted migration error is logged before ROLLBACK', () => {
       const catchIndex = runnerScriptContent.indexOf('} catch (err) {');
-      const logErrorIndex = runnerScriptContent.indexOf('console.error(err);', catchIndex);
+      const logErrorIndex = runnerScriptContent.indexOf('console.error(`FATAL: Migration execution failed', catchIndex);
       const rollbackIndex = runnerScriptContent.indexOf("await client.query('ROLLBACK');", catchIndex);
 
       expect(catchIndex).toBeGreaterThan(0);
@@ -756,7 +757,7 @@ describe('Phase 9A — Resolve Organization Membership RLS Recursion Suite (Phas
 
     it('TEST 45: Connection and pool cleanup executes in finally block prior to process exit', () => {
       const finallyIndex = runnerScriptContent.indexOf('} finally {');
-      const releaseIndex = runnerScriptContent.indexOf('client.release();', finallyIndex);
+      const releaseIndex = runnerScriptContent.indexOf('client?.release();', finallyIndex);
       const poolEndIndex = runnerScriptContent.indexOf('await pool.end();', finallyIndex);
       const exitIndex = runnerScriptContent.indexOf('process.exit(1);', finallyIndex);
 

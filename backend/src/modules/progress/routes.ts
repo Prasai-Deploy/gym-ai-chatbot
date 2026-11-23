@@ -7,7 +7,6 @@ import { AchievementRepository } from './repositories/AchievementRepository';
 import { WorkoutEventSubscriber } from './subscribers/WorkoutEventSubscriber';
 import { supabaseAdmin } from '@database/supabase';
 import { requireAuth } from '@middleware/auth';
-import { requireActiveEntitlement } from '@middleware/entitlement.middleware';
 
 const router = Router();
 
@@ -26,7 +25,6 @@ eventSubscriber.subscribe();
 
 // -- ROUTES --
 router.use(requireAuth);
-router.use(requireActiveEntitlement({ feature: 'progress' }));
 
 router.get('/statistics', controller.getStatistics);
 router.get('/summary', requireAuth, controller.getStatistics);

@@ -1,11 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
-import { supabase } from '@database/supabase';
+import { supabaseAdmin } from '@database/supabase';
 import { ForbiddenError } from '@errors/AppError';
+import { OrganizationRepository } from '../modules/organization/organization.repository';
+import { getRole, UserRole } from './rbac.middleware';
 
 export interface OrganizationContext {
   organizationId: string;
-  locationId?: string;
-  roleKey?: string;
+  roleKey: UserRole;
 }
 
 declare global {
@@ -16,102 +17,79 @@ declare global {
   }
 }
 
-/**
- * Server-Side Tenant Resolution Middleware — Phase 4
- *
- * Enforces server-validated organization membership resolution for authenticated users.
- * Never trusts raw `x-organization-id` headers alone or arbitrary client body params as proof of tenancy.
- * Never uses hardcoded fallback UUIDs (e.g. '00000000-0000-0000-0000-000000000001').
- */
-export const tenantMiddleware = async (req: Request, _res: Response, next: NextFunction) => {
-  try {
-    const user = (req as any).user;
+const organizations = new OrganizationRepository(supabaseAdmin);
 
-    // If not authenticated yet, proceed (requireAuth will enforce downstream for protected routes)
-    if (!user || !user.id) {
-      return next();
-    }
+const tenantRoles: ReadonlyMap<string, UserRole> = new Map([
+  ['organization owner', 'Organization Owner'],
+  ['gym owner', 'Organization Owner'],
+  ['owner', 'Organization Owner'],
+  ['gym manager', 'Gym Manager'],
+  ['gym_manager', 'Gym Manager'],
+  ['manager', 'Gym Manager'],
+  ['front desk', 'Front Desk'],
+  ['front_desk', 'Front Desk'],
+  ['trainer', 'Trainer'],
+  ['nutritionist', 'Nutritionist'],
+  ['member', 'Member'],
+  ['demo user', 'Demo User'],
+]);
 
-    // Determine if client requested a specific organization context (via header, query, or body)
-    const requestedOrgId = (
-      (req.headers && (req.headers['x-organization-id'] as string)) ||
-      (req.query && (req.query.organization_id as string)) ||
-      (req.body && req.body.organization_id)
-    )?.trim();
+export const resolveTenant = (options: { organizationParam?: string; allowPlatformScope?: boolean } = {}) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
+    try {
+      if (!req.user?.id) throw new ForbiddenError('Authenticated organization context is required');
 
-    // Query user's database organization memberships
-    const { data: memberships } = await supabase
-      .from('organization_members')
-      .select('organization_id, role')
-      .eq('user_id', user.id);
-
-    // Also check if user is owner of any organization
-    const { data: ownedOrgs } = await supabase
-      .from('organizations')
-      .select('id')
-      .eq('owner_id', user.id);
-
-    const memberOrgIds = new Set<string>();
-    const orgRoleMap = new Map<string, string>();
-
-    if (memberships) {
-      memberships.forEach((m: any) => {
-        memberOrgIds.add(m.organization_id);
-        orgRoleMap.set(m.organization_id, m.role || 'Member');
-      });
-    }
-
-    if (ownedOrgs) {
-      ownedOrgs.forEach((o: any) => {
-        memberOrgIds.add(o.id);
-        if (!orgRoleMap.has(o.id)) {
-          orgRoleMap.set(o.id, 'Organization Owner');
-        }
-      });
-    }
-
-    // Demo User guard: Demo accounts cannot be Platform Super Admin or Staff
-    const isDemoUser =
-      user.email?.toLowerCase() === 'demo@sweatfix.com' ||
-      user.user_metadata?.role === 'Demo User';
-
-    // Platform Super Admin bypasses membership check if requested
-    const isSuperAdmin =
-      !isDemoUser &&
-      (user.user_metadata?.role === 'Platform Super Admin' ||
-        user.app_metadata?.role === 'Platform Super Admin');
-
-    let resolvedOrgId: string | undefined = undefined;
-    let resolvedRole: string = isDemoUser ? 'Demo User' : 'Member';
-
-    if (requestedOrgId) {
-      if (memberOrgIds.has(requestedOrgId) || isSuperAdmin) {
-        resolvedOrgId = requestedOrgId;
-        resolvedRole = isDemoUser
-          ? 'Demo User'
-          : orgRoleMap.get(requestedOrgId) || (isSuperAdmin ? 'Platform Super Admin' : 'Member');
-      } else {
-        // User requested an organization they DO NOT belong to -> Fail closed (403 Forbidden)
-        throw new ForbiddenError(`Access Denied: User does not belong to requested organization '${requestedOrgId}'`);
+      const selectors = [
+        options.organizationParam ? req.params[options.organizationParam] : undefined,
+        req.headers['x-organization-id'],
+        req.query?.organization_id,
+        req.body?.organization_id,
+      ].filter((value) => value !== undefined);
+      if (selectors.some((value) => typeof value !== 'string' || !value.trim())) {
+        throw new ForbiddenError('Invalid organization selector');
       }
-    } else if (memberOrgIds.size > 0) {
-      // Pick user's primary/first organization membership
-      resolvedOrgId = Array.from(memberOrgIds)[0];
-      resolvedRole = isDemoUser ? 'Demo User' : orgRoleMap.get(resolvedOrgId) || 'Member';
-    }
+      const ids = new Set(selectors.map((value: string) => value.trim().toLowerCase()));
+      if (ids.size > 1) throw new ForbiddenError('Conflicting organization selectors');
+      const [requestedOrgId] = ids;
+      const role = getRole(req);
 
-    if (resolvedOrgId) {
+      if (role === 'Platform Super Admin') {
+        if (requestedOrgId) {
+          if (!(await organizations.findById(requestedOrgId))) {
+            throw new ForbiddenError('Requested organization is unavailable');
+          }
+          req.organizationContext = { organizationId: requestedOrgId, roleKey: role };
+          return next();
+        }
+        if (options.allowPlatformScope) return next();
+      }
+
+      const { memberships, ownedOrganizations } = await organizations.getAuthorizationMemberships(req.user.id);
+      const orgRoles = new Map<string, UserRole>();
+      for (const membership of memberships) {
+        if (membership.status !== 'active') continue;
+        const memberRole = tenantRoles.get(membership.role?.trim().toLowerCase()) ?? 'Member';
+        orgRoles.set(membership.organization_id, memberRole);
+      }
+      for (const organization of ownedOrganizations) {
+        orgRoles.set(organization.id, 'Organization Owner');
+      }
+
+      const organizationId = requestedOrgId ?? orgRoles.keys().next().value;
+      const tenantRole = organizationId && orgRoles.get(organizationId);
+      if (!organizationId || !tenantRole) {
+        throw new ForbiddenError('Access Denied: User does not belong to requested organization or has no active organization');
+      }
+
       req.organizationContext = {
-        organizationId: resolvedOrgId,
-        locationId: (req.headers['x-location-id'] as string) || undefined,
-        roleKey: resolvedRole,
+        organizationId,
+        roleKey: role === 'Platform Super Admin' || role === 'Demo User' ? role : tenantRole,
       };
+      next();
+    } catch (error) {
+      next(error);
     }
-
-
-    next();
-  } catch (error) {
-    next(error);
-  }
+  };
 };
 
+export const tenantMiddleware = resolveTenant();

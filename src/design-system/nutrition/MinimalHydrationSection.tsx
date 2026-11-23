@@ -13,7 +13,7 @@ export interface MinimalHydrationSectionProps {
 
 export const MinimalHydrationSection: React.FC<MinimalHydrationSectionProps> = React.memo(({
   initialLiters,
-  targetLiters = 2.5,
+  targetLiters,
   isTelemetryOffline = false,
   onLogWater,
   className,
@@ -37,7 +37,7 @@ export const MinimalHydrationSection: React.FC<MinimalHydrationSectionProps> = R
       if (onLogWater) {
         await onLogWater(ml);
       }
-      setHydrationLiters((prev) => Math.min(Math.round((prev + ml / 1000) * 10) / 10, 6.0));
+      // The parent refreshes the persisted total after the write.
       setStatusMessage({ text: `+${ml}ml logged`, isError: false });
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Unable to record water intake. Please try again.';
@@ -55,18 +55,18 @@ export const MinimalHydrationSection: React.FC<MinimalHydrationSectionProps> = R
           Hydration
         </span>
         <span className="text-xs font-bold text-white font-display tabular-nums">
-          {isTelemetryOffline ? '--' : `${percentage}%`}
+          {isTelemetryOffline || !targetLiters ? '--' : `${percentage}%`}
         </span>
       </div>
 
       <div className="flex items-baseline justify-between">
         <span className="text-2xl font-extrabold text-white font-display tracking-tight tabular-nums">
           {isTelemetryOffline ? '--' : hydrationLiters}{' '}
-          <span className="text-xs text-slate-400 font-sans font-normal">/ {targetLiters} L</span>
+          <span className="text-xs text-slate-400 font-sans font-normal">/ {targetLiters ? targetLiters + ' L' : 'target not set'}</span>
         </span>
       </div>
 
-      <Progress value={isTelemetryOffline ? 0 : hydrationLiters} max={targetLiters} variant="primary" size="sm" />
+      {targetLiters && <Progress value={isTelemetryOffline ? 0 : hydrationLiters} max={targetLiters} variant="primary" size="sm" />}
 
       {statusMessage && (
         <div

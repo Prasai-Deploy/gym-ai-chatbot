@@ -5,7 +5,7 @@ import { Utensils, Flame } from '../icons';
 import { cn } from '../tokens';
 
 export interface MinimalNutritionHeroProps {
-  nutritionScore?: number; // 0 - 100
+  nutritionScore?: number | null; // 0 - 100
   caloriesLogged?: number;
   caloriesTarget?: number;
   proteinLoggedGrams?: number;
@@ -16,11 +16,11 @@ export interface MinimalNutritionHeroProps {
 }
 
 export const MinimalNutritionHero: React.FC<MinimalNutritionHeroProps> = React.memo(({
-  nutritionScore = 88,
+  nutritionScore,
   caloriesLogged,
-  caloriesTarget = 2650,
+  caloriesTarget,
   proteinLoggedGrams,
-  proteinTargetGrams = 180,
+  proteinTargetGrams,
   headline,
   isTelemetryOffline = false,
   className,
@@ -30,15 +30,12 @@ export const MinimalNutritionHero: React.FC<MinimalNutritionHeroProps> = React.m
   const strokeWidth = 9;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const percentage = isTelemetryOffline ? 0 : Math.min(Math.max(nutritionScore, 0), 100);
+  const percentage = isTelemetryOffline ? 0 : Math.min(Math.max(nutritionScore ?? 0, 0), 100);
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
 
   const displayHeadline = headline || (isTelemetryOffline
     ? 'Meal and hydration data is currently unavailable.'
     : "You're on track today.");
-
-  const caloriePct = Math.min(Math.round((caloriesLogged / (caloriesTarget || 1)) * 100), 100);
-  const proteinPct = Math.min(Math.round((proteinLoggedGrams / (proteinTargetGrams || 1)) * 100), 100);
 
   return (
     <div
@@ -78,10 +75,10 @@ export const MinimalNutritionHero: React.FC<MinimalNutritionHeroProps> = React.m
         {/* Center Display Metric */}
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="text-4xl sm:text-5xl font-extrabold text-white font-display tracking-tight leading-none tabular-nums">
-            {isTelemetryOffline ? '--' : nutritionScore}
+            {isTelemetryOffline || nutritionScore == null ? '--' : nutritionScore}
           </span>
           <span className="text-xs font-bold text-slate-400 uppercase tracking-wider mt-1 font-sans">
-            {isTelemetryOffline ? 'Data Offline' : 'Nutrition Score'}
+            {isTelemetryOffline ? 'Data Offline' : 'Target Progress'}
           </span>
         </div>
       </div>
@@ -99,10 +96,10 @@ export const MinimalNutritionHero: React.FC<MinimalNutritionHeroProps> = React.m
             <span className="text-slate-400 font-medium">Calories</span>
             <span className="text-white font-bold tabular-nums font-display">
               {isTelemetryOffline || caloriesLogged === undefined ? '--' : caloriesLogged.toLocaleString()}{' '}
-              <span className="text-slate-400 font-normal font-sans">/ {caloriesTarget.toLocaleString()} kcal</span>
+              <span className="text-slate-400 font-normal font-sans">/ {caloriesTarget ? caloriesTarget.toLocaleString() + ' kcal' : 'Target not set'}</span>
             </span>
           </div>
-          <Progress value={isTelemetryOffline ? 0 : (caloriesLogged || 0)} max={caloriesTarget} variant="success" size="sm" />
+          {caloriesTarget && <Progress value={isTelemetryOffline ? 0 : (caloriesLogged || 0)} max={caloriesTarget} variant="success" size="sm" />}
         </div>
 
         {/* Protein */}
@@ -111,10 +108,10 @@ export const MinimalNutritionHero: React.FC<MinimalNutritionHeroProps> = React.m
             <span className="text-slate-400 font-medium">Protein</span>
             <span className="text-emerald-400 font-bold tabular-nums font-display">
               {isTelemetryOffline || proteinLoggedGrams === undefined ? '--' : `${proteinLoggedGrams}g`}{' '}
-              <span className="text-slate-400 font-normal font-sans">/ {proteinTargetGrams}g</span>
+              <span className="text-slate-400 font-normal font-sans">/ {proteinTargetGrams ? proteinTargetGrams + 'g' : 'Target not set'}</span>
             </span>
           </div>
-          <Progress value={isTelemetryOffline ? 0 : (proteinLoggedGrams || 0)} max={proteinTargetGrams} variant="primary" size="sm" />
+          {proteinTargetGrams && <Progress value={isTelemetryOffline ? 0 : (proteinLoggedGrams || 0)} max={proteinTargetGrams} variant="primary" size="sm" />}
         </div>
       </div>
     </div>

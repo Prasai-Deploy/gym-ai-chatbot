@@ -226,7 +226,7 @@ describe('Phase 6B TRINETRA Memory & Personalization Engine Security Suite', () 
         organizationId: org1,
       };
 
-      const res1 = await memoryEngine.persistCandidate(oldCand, userA, org1);
+      const res1 = await memoryEngine.persistCandidate(oldCand, userA, org1, 'trinetra');
       expect(res1.isSuccess()).toBe(true);
 
       const newCand: MemoryCandidate = {
@@ -239,7 +239,7 @@ describe('Phase 6B TRINETRA Memory & Personalization Engine Security Suite', () 
         organizationId: org1,
       };
 
-      const res2 = await memoryEngine.persistCandidate(newCand, userA, org1);
+      const res2 = await memoryEngine.persistCandidate(newCand, userA, org1, 'trinetra');
       expect(res2.isSuccess()).toBe(true);
       expect(res2.value.value).toBe('evening');
 
@@ -259,8 +259,8 @@ describe('Phase 6B TRINETRA Memory & Personalization Engine Security Suite', () 
         organizationId: org1,
       };
 
-      await memoryEngine.persistCandidate(cand, userA, org1);
-      const deactivateRes = await memoryEngine.deactivateMemory(userA, 'NUTRITION:dietary_preference', org1);
+      await memoryEngine.persistCandidate(cand, userA, org1, 'trinetra');
+      const deactivateRes = await memoryEngine.deactivateMemory(userA, 'NUTRITION:dietary_preference', org1, 'trinetra');
       expect(deactivateRes.isSuccess()).toBe(true);
 
       // Verify retriever excludes deactivated/expired memory
@@ -281,7 +281,7 @@ describe('Phase 6B TRINETRA Memory & Personalization Engine Security Suite', () 
         organizationId: org1,
       };
 
-      await memoryEngine.persistCandidate(candB, userB, org1);
+      await memoryEngine.persistCandidate(candB, userB, org1, 'trinetra');
 
       const memoriesA = await retriever.getRelevantMemories(userA, org1, 'trinetra');
       expect(memoriesA).toHaveLength(0);
@@ -298,7 +298,7 @@ describe('Phase 6B TRINETRA Memory & Personalization Engine Security Suite', () 
         organizationId: org2,
       };
 
-      await memoryEngine.persistCandidate(candOrg2, userA, org2);
+      await memoryEngine.persistCandidate(candOrg2, userA, org2, 'trinetra');
 
       const memoriesOrg1 = await retriever.getRelevantMemories(userA, org1, 'trinetra');
       expect(memoriesOrg1).toHaveLength(0);

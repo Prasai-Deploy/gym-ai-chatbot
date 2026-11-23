@@ -5,8 +5,7 @@ import { UnifiedAIContextDTO } from '../domain/IntelligenceSchemas';
 import { Result, ok, fail } from '@shared/core/Result';
 import { AppError } from '@errors/AppError';
 
-// In a real application, these would be injected from other domains.
-// For the sake of this vertical slice, we stub the external domain calls.
+// Domain service adapters are injected; failures propagate without synthetic progress.
 interface IExternalProgressService {
   getStats(userId: string): Promise<any>;
 }
@@ -49,7 +48,7 @@ export class ContextBuilderService {
         identity: {
           memberId: userId,
           name: identity?.name || 'Unknown',
-          isPremium: true
+          isPremium: false
         },
         workout: {
           recentSessions: [], // Stubbed

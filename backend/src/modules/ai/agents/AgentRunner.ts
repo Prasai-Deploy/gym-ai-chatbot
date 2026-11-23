@@ -1,7 +1,7 @@
+import { AIQuotaService } from '../services/AIQuotaService';
 import { AgentContext, AgentResponse, UsageAnalytics, ConsumerAnalyticsSummary } from './agent.types';
 import { AgentOrchestrator } from './AgentOrchestrator';
-import { MemoryEngine } from './MemoryEngine';
-import { memoryExtractor } from './MemoryExtractor';
+import type { MemoryEngine } from './MemoryEngine';
 import { IAIProvider, ChatMessage } from '../providers/IAIProvider';
 import { AIUsageRepository } from '../repositories/AIUsageRepository';
 import { AIProviderError } from '../providers/AIProviderError';
@@ -9,15 +9,16 @@ import { PromptGuard } from '../safety/PromptGuard';
 import { RateLimitGuard } from '../safety/RateLimitGuard';
 import { safetyPolicy } from '../safety/SafetyPolicy';
 import { Result } from '@shared/core/Result';
-import { AppError, ValidationError } from '@errors/AppError';
+import { PublicAppError, type AppError } from '@errors/AppError';
+import { toPublicError } from '@errors/publicError';
 import { ToolExecutor } from '../core/ToolExecutor';
 import { ContextBuilder } from '../core/ContextBuilder';
 import { PromptComposer } from '../core/PromptComposer';
-import { ConversationManager } from '../core/ConversationManager';
+import { ConversationManager, TRINETRA_CONTEXT_MESSAGES } from '../core/ConversationManager';
 import { StreamManager } from '../core/StreamManager';
 import { toolRegistry, ToolRegistry } from '../tools/ToolRegistry';
 import { B2BContextBuilder } from '../core/B2BContextBuilder';
-import { supabase } from '@database/supabase';
+import { supabase, supabaseAdmin } from '@database/supabase';
 import { logger } from '@logger/index';
 import { Response } from 'express';
 
@@ -31,14 +32,15 @@ export class AgentRunner {
 
   constructor(
     private readonly provider: IAIProvider,
-    private readonly memoryEngine: MemoryEngine = new MemoryEngine(supabase),
-    private readonly usageRepo: AIUsageRepository = new AIUsageRepository(supabase),
+    _memoryEngine?: MemoryEngine,
+    private readonly usageRepo: AIUsageRepository = new AIUsageRepository(supabaseAdmin),
     private readonly contextBuilder?: ContextBuilder,
     private readonly registry: ToolRegistry = toolRegistry,
-    private readonly b2bContextBuilder?: B2BContextBuilder
+    private readonly b2bContextBuilder?: B2BContextBuilder,
+    private readonly quota = new AIQuotaService(supabaseAdmin)
   ) {
     this.orchestrator = new AgentOrchestrator();
-    this.toolExecutor = new ToolExecutor(this.registry, supabase);
+    this.toolExecutor = new ToolExecutor(this.registry, supabaseAdmin);
     this.convManager = new ConversationManager(supabase);
   }
 
@@ -47,26 +49,19 @@ export class AgentRunner {
     context: Omit<AgentContext, 'agentId'>,
     conversationHistory: ChatMessage[] = [],
     res?: Response,
-    isStream: boolean = false
+    isStream: boolean = false,
+    deferCompletion: boolean = false
   ): Promise<AgentResponse> {
     const startMs = Date.now();
     const requestTimestamp = new Date().toISOString();
     const isAdvisorScope = context.scope === 'organization_advisor';
 
     // 1. Safety, Payload Size & Rate Limit Guards
-    if (conversationHistory.length > 20) {
-      const err = new ValidationError('Conversation context size limit exceeded (maximum 20 messages)');
-      if (res && isStream) {
-        new StreamManager().sendError(res, err.message, 'CONTEXT_SIZE_EXCEEDED');
-      }
-      throw err;
-    }
-
     const guardRes = this.promptGuard.validatePrompt(userMessage);
     if (guardRes.isFailure()) {
       this.rateLimitGuard.recordFailure(context.userId);
       if (res && isStream) {
-        new StreamManager().sendError(res, guardRes.error.message, 'SAFETY_VIOLATION');
+        new StreamManager().sendError(res, new PublicAppError('SAFETY_VIOLATION', 'This message could not be accepted. Try rephrasing it.', 400));
       }
       throw guardRes.error;
     }
@@ -74,17 +69,19 @@ export class AgentRunner {
     const rateRes = this.rateLimitGuard.checkRateLimit(context.userId);
     if (rateRes.isFailure()) {
       if (res && isStream) {
-        new StreamManager().sendError(res, rateRes.error.message, 'RATE_LIMIT_EXCEEDED');
+        new StreamManager().sendError(res, rateRes.error, 'RATE_LIMIT_EXCEEDED');
       }
       throw rateRes.error;
     }
+
+    if (!isAdvisorScope) await this.quota.consume(context.userId);
 
     // 1b. Safety Policy Evaluation (Medical Boundaries & High-Risk Refusal)
     const safetyEval = safetyPolicy.evaluatePrompt(userMessage);
     if (safetyEval.isFailure()) {
       this.rateLimitGuard.recordFailure(context.userId);
       if (res && isStream) {
-        new StreamManager().sendError(res, safetyEval.error.message, 'PROMPT_BLOCKED');
+        new StreamManager().sendError(res, new PublicAppError('PROMPT_BLOCKED', 'TRINETRA could not accept this request. Try rephrasing it.', 400));
       }
       throw safetyEval.error;
     }
@@ -111,9 +108,10 @@ export class AgentRunner {
         success: true,
         errorCategory: null,
       };
-      await this.usageRepo.recordUsage(usageRecord).catch(() => {});
+      const safeUsage = await this.usageRepo.recordUsage(usageRecord);
+      if (safeUsage?.isFailure()) throw new PublicAppError('AI_USAGE_ACCOUNTING_UNAVAILABLE', 'Unable to persist AI usage accounting. Please try again later.', 503, true);
 
-      if (res && isStream) {
+      if (res && isStream && !deferCompletion) {
         const streamMgr = new StreamManager();
         streamMgr.sendToken(res, safetyRes.safeResponse);
         streamMgr.sendDone(res, {
@@ -145,32 +143,11 @@ export class AgentRunner {
 
     logger.info(`[AgentRunner] Routing message to agent '${agentId}' for user ${context.userId}`);
 
-    // 3. Extract Memory Candidates & Build Long-term Context Summary
-    let memoryContext = '';
+    // 3. Build context for the current conversation scope.
+    // The organization memory table cannot represent a consumer scope.
     let contextSummary = '';
 
     if (!isAdvisorScope) {
-      try {
-        const candidates = memoryExtractor.extractCandidates(
-          userMessage,
-          context.userId,
-          context.organizationId || '',
-          agentId
-        );
-        for (const candidate of candidates) {
-          await this.memoryEngine.persistCandidate(candidate, context.userId, context.organizationId || '');
-        }
-      } catch (err) {
-        logger.warn({ err }, '[AgentRunner] Error processing memory candidates');
-      }
-
-      memoryContext = await this.memoryEngine.buildContextSummary(
-        context.userId,
-        agentId,
-        context.organizationId || undefined,
-        userMessage
-      );
-
       if (this.contextBuilder) {
         try {
           const ctxData = await this.contextBuilder.buildContext(context.userId);
@@ -198,12 +175,12 @@ export class AgentRunner {
     // 4. Build System Prompt & Messages
     const baseSystemPrompt = isAdvisorScope
       ? `You are TRINETRA, the executive AI advisor for STRIVA Gym Owners and Operations Managers.
-Your role is to provide calm, analytical, and data-driven business intelligence across gym operations, member growth, attendance patterns, trainer allocations, retention metrics, and organizational billing.
+Your role is to provide calm, analytical, and data-driven business intelligence across gym operations, member growth, attendance patterns, trainer allocations, and retention metrics.
 
 Operating Rules:
 1. Always base your answers on verified operational data retrieved via your registered tools.
 2. If data is insufficient or historical data is missing, clearly explain that rather than inventing estimates.
-3. You are strictly read-only. You cannot mutate member data, cancel subscriptions, or alter records. Direct the user to the appropriate Owner OS section for manual mutations.
+3. You are strictly read-only. You cannot mutate member data or alter records. Direct the user to the appropriate Owner OS section for manual mutations.
 4. Keep answers professional, concise, structured, and focused on business health and actionable insights.
 5. Never expose raw backend exceptions, internal database IDs, or payment credentials.
 6. The exclusive brand identity is TRINETRA. Never refer to legacy names.`
@@ -211,12 +188,16 @@ Operating Rules:
 
     const systemPrompt = this.promptComposer.composeSystemPrompt(
       contextSummary ? `${baseSystemPrompt}\n\n${contextSummary}` : baseSystemPrompt,
-      memoryContext
+      ''
     );
 
+    const recentHistory = conversationHistory
+      .filter(({ role, content }) => (role === 'user' || role === 'assistant') && content.trim())
+      .slice(-TRINETRA_CONTEXT_MESSAGES)
+      .map(({ role, content }) => ({ role, content }));
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
-      ...conversationHistory.slice(-10),
+      ...recentHistory,
       { role: 'user', content: userMessage },
     ];
 
@@ -254,11 +235,6 @@ Operating Rules:
 
       let finalMessage = response.message;
 
-      // Stream tokens if streaming mode
-      if (res && isStream && finalMessage.content) {
-        streamManager.sendToken(res, finalMessage.content);
-      }
-
       // 7. Tool Execution Loop (Bounded to max 5 executions per request)
       const MAX_TOOL_CALLS = 5;
       let toolCallCount = 0;
@@ -271,20 +247,20 @@ Operating Rules:
         currentResponse.message.tool_calls.length > 0 &&
         toolCallCount < MAX_TOOL_CALLS
       ) {
+        if (toolCallCount + currentResponse.message.tool_calls.length > MAX_TOOL_CALLS) {
+          throw new PublicAppError('AI_TOOL_LIMIT_EXCEEDED', 'TRINETRA needed too many actions for this request. Try asking for one task at a time.', 502, true);
+        }
         conversationMessages.push(currentResponse.message);
 
         for (const toolCall of currentResponse.message.tool_calls) {
-          if (toolCallCount >= MAX_TOOL_CALLS) {
-            logger.warn(`[AgentRunner] Tool execution limit (${MAX_TOOL_CALLS}) reached for user ${context.userId}`);
-            break;
-          }
           toolCallCount++;
 
           const toolName = toolCall.function?.name;
           const args = toolCall.function?.arguments;
 
-          if (res && isStream) {
-            streamManager.sendToolCall(res, toolName, args);
+          const knownTool = this.registry.hasTool(toolName);
+          if (res && isStream && knownTool) {
+            streamManager.sendToolCall(res, toolName);
           }
 
           const toolRes = await this.toolExecutor.executeToolCall(
@@ -294,11 +270,12 @@ Operating Rules:
             context.conversationId
           );
 
-          const toolOutput = toolRes.isSuccess() ? toolRes.value : { error: toolRes.error.message };
-          toolsCalled.push(toolName);
+          if (toolRes.isFailure() && toolRes.error.statusCode >= 500) throw toolRes.error;
+          const toolOutput = toolRes.isSuccess() ? toolRes.value : { error: toPublicError(toolRes.error).message };
+          if (knownTool) toolsCalled.push(toolName);
 
-          if (res && isStream) {
-            streamManager.sendToolResult(res, toolName, toolOutput);
+          if (res && isStream && knownTool) {
+            streamManager.sendToolResult(res, toolName, toolRes.isSuccess());
           }
 
           conversationMessages.push({
@@ -312,10 +289,11 @@ Operating Rules:
         addUsage(nextResponse.usage);
         currentResponse = nextResponse;
         finalMessage = nextResponse.message;
+      }
 
-        if (res && isStream && finalMessage.content) {
-          streamManager.sendToken(res, finalMessage.content);
-        }
+      if (currentResponse.finish_reason === 'length' || currentResponse.finish_reason === 'tool_calls'
+          || typeof finalMessage?.content !== 'string' || !finalMessage.content.trim()) {
+        throw new PublicAppError('AI_RESPONSE_INCOMPLETE', 'TRINETRA could not finish this response. Try again with a shorter request.', 502, true);
       }
 
       const durationMs = Date.now() - startMs;
@@ -341,10 +319,11 @@ Operating Rules:
 
       const usageRes = await this.usageRepo.recordUsage(usageRecord);
       if (usageRes && typeof usageRes.isFailure === 'function' && usageRes.isFailure()) {
-        logger.warn({ err: usageRes.error?.message }, '[AgentRunner] Failed to persist usage record');
+        throw new PublicAppError('AI_USAGE_ACCOUNTING_UNAVAILABLE', 'Unable to persist AI usage accounting. Please try again later.', 503, true);
       }
 
-      if (res && isStream) {
+      if (res && isStream && !deferCompletion) {
+        streamManager.sendToken(res, finalMessage.content);
         streamManager.sendDone(res, {
           message: finalMessage.content,
           conversationId: context.conversationId,
@@ -391,7 +370,7 @@ Operating Rules:
       });
 
       if (res && isStream) {
-        streamManager.sendError(res, err.message, errorCategory);
+        streamManager.sendError(res, err, errorCategory);
       }
 
       throw err;
