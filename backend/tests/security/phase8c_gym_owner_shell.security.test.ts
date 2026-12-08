@@ -398,7 +398,13 @@ describe('STRIVA V2 — Phase 8C Security Suite: Gym Owner Shell & Overview Dash
     expect(overview?.metrics.activeStaffCount).toBe(0);
     expect(overview?.metrics.totalLocations).toBe(0);
     // Honest attention items: alert for unconfigured locations and empty staff roster
-    expect(overview?.attentionItems.some((i) => i.id === 'no-locations')).toBe(true);
+    const locationWarning = overview?.attentionItems.find((item) => item.id === 'no-locations');
+    expect(locationWarning).toMatchObject({
+      title: 'No Gym Locations Configured',
+      description: 'Attendance uses the gym-wide workspace until a physical location is configured.',
+    });
+    expect(locationWarning).not.toHaveProperty('actionLabel');
+    expect(locationWarning).not.toHaveProperty('actionPath');
     expect(overview?.attentionItems.some((i) => i.id === 'no-staff')).toBe(true);
   });
 

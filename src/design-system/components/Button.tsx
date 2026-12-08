@@ -68,7 +68,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       whileTap={isDisabled ? undefined : { scale: 0.98 }}
       disabled={isDisabled}
       aria-busy={isLoading}
-      className={cn(baseStyles, sizeStyles[size], variantStyles[variant], className)}
+      data-variant={variant}
+      className={cn('ds-button', baseStyles, sizeStyles[size], variantStyles[variant], className)}
       {...props}
     >
       {isLoading ? (

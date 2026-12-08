@@ -17,3 +17,6 @@ backups/
 
 # Disposable Phase 16B database and browser test artifacts
 /.tmp/phase16b/
+
+# Supabase CLI cache
+/backend/supabase/.temp/

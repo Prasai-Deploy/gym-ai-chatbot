@@ -50,16 +50,16 @@ function PlatformGymDirectory({ userId }: { userId: string }) {
   const status = (gyms.error as { status?: number } | null)?.status;
   const directory = gyms.data;
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-6 text-slate-100 sm:px-6">
+    <main className="staff-page space-y-6">
       <div className="mx-auto max-w-5xl space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold">Platform administration</h1>
+          <h1 className="staff-page-heading">Platform administration</h1>
           <StaffSignOut />
         </header>
-        {gyms.isPending && <p role="status" className="text-slate-400">Loading gyms…</p>}
+        {gyms.isPending && <p role="status" className="text-staff-muted">Loading gyms…</p>}
         {gyms.isError && (
           <div className="space-y-2">
-            <p role="alert" className="text-rose-300">{status === 403 ? 'Platform administrator access is required.' : 'Unable to load the gym directory.'}</p>
+            <p role="alert" className="text-staff-danger">{status === 403 ? 'Platform administrator access is required.' : 'Unable to load the gym directory.'}</p>
             {status !== 403 && <Button type="button" variant="outline" onClick={() => void gyms.refetch()}>Retry</Button>}
           </div>
         )}
@@ -70,7 +70,7 @@ function PlatformGymDirectory({ userId }: { userId: string }) {
                 <label className="min-w-0 flex-1 text-sm">Gym name or slug
                   <input type="search" maxLength={100} value={search}
                     onChange={event => setSearch(event.target.value)}
-                    className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3" />
+                    className="mt-1 block min-h-11 w-full rounded-lg border border-staff-line bg-staff-surface px-3" />
                 </label>
                 <Button type="submit" variant="outline" className="self-end">Search</Button>
               </form>
@@ -79,24 +79,24 @@ function PlatformGymDirectory({ userId }: { userId: string }) {
             {setup && <GymSetupForm key={setup.kind === 'create' ? 'create' : setup.gym.id}
               mode={setup} save={save} onCancel={() => setSetup(null)} />}
             {notice && (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-900 p-3">
-                <p role="status" className="text-sm text-emerald-300">{notice.message}</p>
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-staff-positive/25 p-3">
+                <p role="status" className="text-sm text-staff-positive">{notice.message}</p>
                 <Button type="button" variant="outline" onClick={() => switchGym(notice.gymId)}>Open updated gym</Button>
               </div>
             )}
             <section aria-label="Gym directory" className="space-y-2">
-              <p className="text-sm text-slate-400">{directory.total} {directory.total === 1 ? 'gym' : 'gyms'}</p>
-              {directory.items.length === 0 ? <p className="text-slate-300">No gyms on this page.</p> : (
-                <ul className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-900">
+              <p className="text-sm text-staff-muted">{directory.total} {directory.total === 1 ? 'gym' : 'gyms'}</p>
+              {directory.items.length === 0 ? <p className="text-staff-muted">No gyms on this page.</p> : (
+                <ul className="divide-y divide-staff-line rounded-xl border border-staff-line bg-staff-surface">
                   {directory.items.map(gym => (
                     <li key={gym.id} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-center">
                       <div className="min-w-0">
                         <h2 className="break-words font-semibold">{gym.name}</h2>
-                        <p className="break-words text-xs text-slate-400">{gym.slug}</p>
+                        <p className="break-words text-xs text-staff-muted">{gym.slug}</p>
                       </div>
                       <div className="text-sm">
                         <p className="capitalize">{gym.status}</p>
-                        <p className="text-xs text-slate-400">{gym.ownerId ? 'Owner assigned' : 'No owner assigned'}</p>
+                        <p className="text-xs text-staff-muted">{gym.ownerId ? 'Owner assigned' : 'No owner assigned'}</p>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {!gym.ownerId && <Button type="button" variant="outline" aria-label={'Assign owner to ' + gym.name}
@@ -111,7 +111,7 @@ function PlatformGymDirectory({ userId }: { userId: string }) {
                 <nav aria-label="Gym directory pages" className="flex flex-wrap items-center gap-3">
                   <Button type="button" variant="outline" disabled={filters.page === 1}
                     onClick={() => setFilters({ ...filters, page: filters.page - 1 })}>Previous</Button>
-                  <span className="text-sm text-slate-400">Page {filters.page}</span>
+                  <span className="text-sm text-staff-muted">Page {filters.page}</span>
                   <Button type="button" variant="outline" disabled={filters.page * pageSize >= directory.total || filters.page === 10000}
                     onClick={() => setFilters({ ...filters, page: filters.page + 1 })}>Next</Button>
                 </nav>

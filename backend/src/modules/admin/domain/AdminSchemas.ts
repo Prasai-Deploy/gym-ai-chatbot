@@ -11,7 +11,7 @@ export type AdminDashboardStats = z.infer<typeof AdminDashboardSchema>;
 
 // ── Member ─────────────────────────────────────────────────────────────────────
 export const MemberSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   email: z.string().email().nullable(),
   full_name: z.string().nullable(),
   avatar_url: z.string().nullable(),
@@ -22,7 +22,7 @@ export type Member = z.infer<typeof MemberSchema>;
 
 // ── Membership Plan ────────────────────────────────────────────────────────────
 export const MembershipPlanSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   description: z.string().nullable(),
   duration_days: z.number(),
@@ -32,7 +32,7 @@ export const MembershipPlanSchema = z.object({
 export type MembershipPlan = z.infer<typeof MembershipPlanSchema>;
 
 export const AssignPlanSchema = z.object({
-  user_id: z.string().uuid(),
-  plan_id: z.string().uuid(),
+  user_id: z.guid(),
+  plan_id: z.guid(),
 });
 export type AssignPlanDTO = z.infer<typeof AssignPlanSchema>;

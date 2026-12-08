@@ -52,13 +52,15 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               exit={{ opacity: 0, y: -12, scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 420, damping: 30 }}
               className={cn(
-                'pointer-events-auto flex items-start gap-3 p-4 rounded-xl bg-[#11141D] border border-white/[0.09] shadow-2xl backdrop-blur-xl'
+                'ds-toast pointer-events-auto flex items-start gap-3 p-4 rounded-xl bg-[#11141D] border border-white/[0.09] shadow-2xl backdrop-blur-xl'
               )}
+              role={t.type === 'error' ? 'alert' : 'status'}
+              data-variant={t.type}
             >
               <div className="shrink-0 mt-0.5">{icons[t.type]}</div>
               <div className="flex-1 flex flex-col gap-0.5">
-                <span className="text-sm font-semibold text-white">{t.message}</span>
-                {t.description && <span className="text-xs text-slate-400">{t.description}</span>}
+                <span className="ds-text text-sm font-semibold text-white">{t.message}</span>
+                {t.description && <span className="ds-muted text-xs text-slate-400">{t.description}</span>}
               </div>
               <button
                 type="button"

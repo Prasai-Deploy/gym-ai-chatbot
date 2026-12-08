@@ -1,7 +1,7 @@
 export const DEFAULT_AUTH_RETURN = '/owner';
 const internalRoutes = new Set([
   '/owner', '/owner/dashboard', '/owner/members', '/owner/attendance',
-  '/owner/trainers', '/owner/analytics', '/owner/assigned', '/owner/fees', '/platform',
+  '/owner/trainers', '/owner/analytics', '/owner/assigned', '/owner/fees', '/owner/staff', '/platform', '/staff/invite',
 ]);
 
 export function authReturnPath(path: unknown): string {

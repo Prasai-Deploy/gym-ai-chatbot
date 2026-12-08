@@ -51,7 +51,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
             exit={{ opacity: 0, y: -8, scale: 0.95 }}
             transition={{ duration: 0.15 }}
             className={cn(
-              'absolute z-50 mt-2 w-48 rounded-2xl bg-slate-900 border border-white/10 p-1.5 shadow-2xl backdrop-blur-xl',
+              'ds-dropdown absolute z-50 mt-2 w-48 rounded-2xl bg-slate-900 border border-white/10 p-1.5 shadow-2xl backdrop-blur-xl',
               align === 'right' ? 'right-0' : 'left-0',
               className
             )}
@@ -61,6 +61,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
                 key={item.id}
                 type="button"
                 disabled={item.disabled}
+                data-danger={item.danger || undefined}
                 onClick={() => {
                   if (!item.disabled) {
                     item.onClick();

@@ -22,11 +22,11 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
   const end = Math.min(page * limit, total);
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-white/[0.06] w-full text-xs font-sans">
-      <div className="text-slate-400 font-medium">
-        Showing <span className="text-white font-semibold">{start}</span> to{' '}
-        <span className="text-white font-semibold">{end}</span> of{' '}
-        <span className="text-white font-semibold">{total}</span> members
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-staff-line w-full text-xs font-sans">
+      <div className="text-staff-muted font-medium">
+        Showing <span className="text-staff-text font-semibold">{start}</span> to{' '}
+        <span className="text-staff-text font-semibold">{end}</span> of{' '}
+        <span className="text-staff-text font-semibold">{total}</span> members
       </div>
 
       <div className="flex items-center gap-2">
@@ -35,13 +35,13 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
           onClick={() => onPageChange(page - 1)}
           disabled={page <= 1}
           aria-label="Previous page"
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B0E14] border border-white/[0.08] text-slate-300 hover:text-white hover:border-white/[0.15] disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
+          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-staff-surface border border-staff-line text-staff-muted hover:text-staff-text hover:border-staff-line disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           <span>Previous</span>
         </button>
 
-        <span className="px-2.5 py-1 text-slate-400 font-semibold">
+        <span className="px-2.5 py-1 text-staff-muted font-semibold">
           Page {page} of {totalPages || 1}
         </span>
 
@@ -50,7 +50,7 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
           onClick={() => onPageChange(page + 1)}
           disabled={page >= totalPages}
           aria-label="Next page"
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B0E14] border border-white/[0.08] text-slate-300 hover:text-white hover:border-white/[0.15] disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
+          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-staff-surface border border-staff-line text-staff-muted hover:text-staff-text hover:border-staff-line disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
         >
           <span>Next</span>
           <ChevronRight className="w-3.5 h-3.5" />

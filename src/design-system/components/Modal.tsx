@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useId, useLayoutEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from '../icons';
 import { IconButton } from './IconButton';
 import { cn } from '../tokens';
+import { activateDrawerFocus } from './Drawer';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -25,19 +26,20 @@ export const Modal: React.FC<ModalProps> = ({
   size = 'md',
   className,
 }) => {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) onClose();
-    };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  const titleId = useId();
+  const subtitleId = useId();
+
+  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    const modal = modalRef.current;
+    if (!isOpen || !modal) return;
+    const active = document.activeElement;
+    return activateDrawerFocus(modal, closeRef.current ?? modal, active instanceof HTMLElement ? active : null,
+      () => onCloseRef.current());
+  }, [isOpen]);
 
   const sizeStyles = {
     sm: 'max-w-sm',
@@ -55,7 +57,7 @@ export const Modal: React.FC<ModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#050608]/80 backdrop-blur-md"
+            className="ds-overlay-backdrop fixed inset-0 bg-[#050608]/80 backdrop-blur-md"
           />
 
           <motion.div
@@ -65,8 +67,13 @@ export const Modal: React.FC<ModalProps> = ({
             transition={{ type: 'spring', stiffness: 420, damping: 30 }}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={title ? titleId : undefined}
+            aria-label={title ? undefined : 'Dialog'}
+            aria-describedby={subtitle ? subtitleId : undefined}
+            ref={modalRef}
+            tabIndex={-1}
             className={cn(
-              'relative z-10 w-full rounded-2xl bg-[#11141D] border border-white/[0.09] p-6 shadow-2xl overflow-hidden flex flex-col gap-4',
+              'ds-modal relative z-10 w-full rounded-2xl bg-[#11141D] border border-white/[0.09] p-6 shadow-2xl overflow-hidden flex flex-col gap-4',
               sizeStyles[size],
               className
             )}
@@ -74,10 +81,11 @@ export const Modal: React.FC<ModalProps> = ({
             {(title || subtitle) && (
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  {title && <h3 className="text-lg font-bold text-white tracking-tight">{title}</h3>}
-                  {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+                  {title && <h3 id={titleId} className="ds-overlay-title text-lg font-bold text-white tracking-tight">{title}</h3>}
+                  {subtitle && <p id={subtitleId} className="ds-muted text-xs text-slate-400 mt-0.5">{subtitle}</p>}
                 </div>
                 <IconButton
+                  ref={closeRef}
                   icon={<X className="w-4 h-4" />}
                   aria-label="Close modal"
                   size="sm"

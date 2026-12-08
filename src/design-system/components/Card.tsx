@@ -45,7 +45,7 @@ export const Card: React.FC<CardProps> = ({
     <motion.div
       whileHover={interactive ? { y: -2, transition: { duration: 0.16, ease: [0.16, 1, 0.3, 1] } } : undefined}
       className={cn(
-        'rounded-2xl p-5 sm:p-6 transition-all duration-200 overflow-hidden relative',
+        'ds-card rounded-2xl p-5 sm:p-6 transition-all duration-200 overflow-hidden relative',
         variantStyles[variant],
         interactive && 'cursor-pointer hover:border-white/[0.18]',
         className

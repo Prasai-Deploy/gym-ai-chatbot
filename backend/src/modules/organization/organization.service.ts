@@ -14,6 +14,7 @@ import {
 } from './organization.types';
 import { ForbiddenError, ValidationError, NotFoundError } from '@errors/AppError';
 import { OWNER_WORKSPACE_ROLES, UserRole } from '@middleware/rbac.middleware';
+import { TRAINER_INVITE_PREFIX } from './organizationStaff.service';
 
 export const ORGANIZATION_STAFF_ROLES: UserRole[] = [
   'Platform Super Admin',
@@ -162,6 +163,7 @@ export class OrganizationService {
     userEmail: string,
     userRole?: string
   ): Promise<OrganizationMember> {
+    if (typeof token !== 'string' || token.startsWith(TRAINER_INVITE_PREFIX)) throw new NotFoundError('Invalid invitation token');
     // 1. Demo User Guard
     if (userEmail.toLowerCase() === 'demo@sweatfix.com' || userRole === 'Demo User') {
       throw new ForbiddenError('Demo users cannot accept staff invitations or join organizations as staff');

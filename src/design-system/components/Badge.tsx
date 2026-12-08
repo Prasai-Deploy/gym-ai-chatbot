@@ -38,7 +38,7 @@ export const Badge: React.FC<BadgeProps> = ({
   };
 
   return (
-    <span className={cn('inline-flex items-center rounded-full uppercase select-none', sizeStyles[size], variantStyles[variant], className)}>
+    <span data-variant={variant} className={cn('ds-badge inline-flex items-center rounded-full uppercase select-none', sizeStyles[size], variantStyles[variant], className)}>
       {icon && <span className="inline-flex shrink-0">{icon}</span>}
       <span>{children}</span>
     </span>

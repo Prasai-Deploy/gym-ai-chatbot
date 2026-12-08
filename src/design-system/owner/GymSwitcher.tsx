@@ -7,10 +7,11 @@ interface GymOption {
   role: string;
 }
 
-export function GymSwitcher({ gyms, currentGym, onSwitch }: {
+export function GymSwitcher({ gyms, currentGym, onSwitch, compact = false }: {
   gyms: readonly GymOption[];
   currentGym: string;
   onSwitch: (id: string) => void;
+  compact?: boolean;
 }) {
   const selectId = useId();
   const [choice, setChoice] = useState(currentGym);
@@ -23,15 +24,17 @@ export function GymSwitcher({ gyms, currentGym, onSwitch }: {
 
   return (
     <form onSubmit={submit} aria-label="Gym switcher"
-      className="flex flex-wrap items-end gap-2 border-b border-slate-800 bg-slate-950 px-4 py-3 text-slate-100 sm:px-6">
+      className={compact ? 'owner-gym-switcher grid gap-2' : 'flex flex-wrap items-end gap-2 border-b border-staff-line bg-staff-surface px-4 py-3 text-staff-text sm:px-6'}>
       <div className="min-w-0 flex-1 sm:max-w-xs">
-        <label htmlFor={selectId} className="block text-xs font-medium text-slate-300">Gym workspace</label>
+        <label htmlFor={selectId} className={compact ? 'sr-only' : 'block text-xs font-medium text-staff-muted'}>Gym workspace</label>
         <select id={selectId} value={choice} onChange={event => setChoice(event.target.value)}
-          className="mt-1 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm focus-visible:outline focus-visible:outline-orange-400">
-          {gyms.map(gym => <option key={gym.id} value={gym.id}>{gym.name} · {gym.role}</option>)}
+          className={compact ? 'owner-gym-select min-h-11 w-full' : 'mt-1 min-h-11 w-full rounded-lg border border-staff-line bg-staff-surface px-3 text-sm focus-visible:outline focus-visible:outline-staff-accent-text'}>
+          {gyms.map(gym => <option key={gym.id} value={gym.id}>{gym.name}{compact ? '' : ` · ${gym.role}`}</option>)}
         </select>
       </div>
-      <Button type="submit" variant="outline" disabled={choice === currentGym || !gyms.some(gym => gym.id === choice)}>Switch gym</Button>
+      {(!compact || choice !== currentGym) && (
+        <Button type="submit" variant="outline" disabled={choice === currentGym || !gyms.some(gym => gym.id === choice)}>Switch gym</Button>
+      )}
     </form>
   );
 }

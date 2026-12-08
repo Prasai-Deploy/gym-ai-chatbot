@@ -1,10 +1,10 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { supabase as defaultSupabase } from '@database/supabase';
+import { supabaseAdmin } from '@database/supabase';
 import { OrgNotification, NotificationListQuery } from './notification.types';
 import { DatabaseError } from '@errors/AppError';
 
 export class NotificationRepository {
-  constructor(private readonly supabase: SupabaseClient = defaultSupabase) {}
+  constructor(private readonly supabase: SupabaseClient = supabaseAdmin) {}
 
   /**
    * List authorized notifications for tenant and recipient role
@@ -25,7 +25,8 @@ export class NotificationRepository {
       .select('*')
       .eq('organization_id', orgId);
 
-    dbQuery = dbQuery.not('type', 'ilike', 'billing%');
+    dbQuery = dbQuery.not('type', 'ilike', 'billing%')
+      .or(`recipient_user_id.is.null,recipient_user_id.eq.${userId}`);
 
     dbQuery = dbQuery.order('created_at', { ascending: false });
 
@@ -38,11 +39,12 @@ export class NotificationRepository {
     const allNotifs: OrgNotification[] = (rawNotifications as OrgNotification[]) || [];
 
     // 2. Fetch user's individual read records
-    const { data: readRecords } = await this.supabase
+    const { data: readRecords, error: readError } = await this.supabase
       .from('organization_notification_reads')
       .select('notification_id, read_at')
       .eq('organization_id', orgId)
       .eq('user_id', userId);
+    if (readError) throw new DatabaseError('Unable to read notification state.');
 
     const userReadMap = new Map<string, string>();
     if (readRecords) {
@@ -86,18 +88,20 @@ export class NotificationRepository {
       .select('id, recipient_user_id, is_read')
       .eq('organization_id', orgId);
 
-    query = query.not('type', 'ilike', 'billing%');
+    query = query.not('type', 'ilike', 'billing%')
+      .or(`recipient_user_id.is.null,recipient_user_id.eq.${userId}`);
 
     const { data: notifications, error } = await query;
     if (error) {
       throw new DatabaseError(`Failed to get unread notifications count: ${error.message}`);
     }
 
-    const { data: readRecords } = await this.supabase
+    const { data: readRecords, error: readError } = await this.supabase
       .from('organization_notification_reads')
       .select('notification_id')
       .eq('organization_id', orgId)
       .eq('user_id', userId);
+    if (readError) throw new DatabaseError('Unable to read notification state.');
 
     const readSet = new Set((readRecords || []).map((r: any) => r.notification_id));
 
@@ -113,12 +117,14 @@ export class NotificationRepository {
   /**
    * Retrieve notification by ID within organization tenant boundary
    */
-  public async getNotificationById(orgId: string, id: string): Promise<OrgNotification | null> {
+  public async getNotificationById(orgId: string, id: string, userId: string): Promise<OrgNotification | null> {
     const { data, error } = await this.supabase
       .from('organization_notifications')
       .select('*')
       .eq('organization_id', orgId)
       .eq('id', id)
+      .not('type', 'ilike', 'billing%')
+      .or(`recipient_user_id.is.null,recipient_user_id.eq.${userId}`)
       .maybeSingle();
 
     if (error) {
@@ -132,7 +138,7 @@ export class NotificationRepository {
    * Mark a single notification as read specifically for this recipient user
    */
   public async markAsRead(orgId: string, id: string, userId: string): Promise<OrgNotification | null> {
-    const notification = await this.getNotificationById(orgId, id);
+    const notification = await this.getNotificationById(orgId, id, userId);
     if (!notification) {
       return null;
     }
@@ -187,7 +193,8 @@ export class NotificationRepository {
       .select('id')
       .eq('organization_id', orgId);
 
-    query = query.not('type', 'ilike', 'billing%');
+    query = query.not('type', 'ilike', 'billing%')
+      .or(`recipient_user_id.is.null,recipient_user_id.eq.${userId}`);
 
     const { data: allNotifs, error: queryErr } = await query;
     if (queryErr) {
@@ -199,11 +206,12 @@ export class NotificationRepository {
     }
 
     // 2. Find which notifications this user has already read
-    const { data: readRecords } = await this.supabase
+    const { data: readRecords, error: readError } = await this.supabase
       .from('organization_notification_reads')
       .select('notification_id')
       .eq('organization_id', orgId)
       .eq('user_id', userId);
+    if (readError) throw new DatabaseError('Unable to read notification state.');
 
     const readSet = new Set((readRecords || []).map((r: any) => r.notification_id));
     const unreadIds = allNotifs.filter((n: any) => !readSet.has(n.id)).map((n: any) => n.id);

@@ -31,6 +31,7 @@ export function useCheckInMember() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEYS.today });
       queryClient.invalidateQueries({ queryKey: ['owner', 'attendance', 'history'] });
+      queryClient.invalidateQueries({ queryKey: ['owner', 'analytics'] });
     },
   });
 }

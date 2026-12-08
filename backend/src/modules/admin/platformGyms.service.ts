@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { DatabaseError, NotFoundError, PublicAppError, ValidationError } from '@errors/AppError';
 
-const authId = z.string().uuid().toLowerCase();
+const authId = z.guid().toLowerCase();
 const label = z.string().trim().min(1).max(100);
 const directoryQuery = z.object({
   page: z.string().regex(/^\d+$/).default('1').transform(Number).pipe(z.number().int().min(1).max(10000)),

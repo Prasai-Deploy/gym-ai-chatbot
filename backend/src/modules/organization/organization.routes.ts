@@ -13,6 +13,7 @@ import { registerMemberOnboarding } from './memberOnboarding.controller';
 import { registerMemberFees } from './memberFees.controller';
 import { registerMemberPlans } from './memberPlans.controller';
 import { downloadGymExport } from './gymExport.controller';
+import { registerOrganizationStaff } from './organizationStaff.controller';
 
 export const organizationRouter = Router();
 const owner = requireRoles(OWNER_WORKSPACE_ROLES);
@@ -21,6 +22,7 @@ const selected = Router({ mergeParams: true });
 
 organizationRouter.use('/current/notifications', orgNotificationRouter);
 organizationRouter.use(requireAuth);
+registerOrganizationStaff(current, organizationRouter);
 registerMemberPlans(organizationRouter);
 organizationRouter.post('/invitations/accept', acceptInvitation);
 organizationRouter.get('/', resolveTenant({ allowPlatformScope: true }), owner, listOrganizations);

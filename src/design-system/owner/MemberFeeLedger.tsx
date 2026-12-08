@@ -7,7 +7,7 @@ const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR
 export const feeAmount = (minor: number) => money.format(minor / 100);
 const methods: Record<FeeMethod, string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank transfer' };
 const events: Record<FeeEntry['kind'], string> = { due: 'Due added', payment: 'Payment recorded', correction: 'Payment corrected', void: 'Entry voided' };
-const field = 'mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white focus-visible:outline focus-visible:outline-orange-400';
+const field = 'mt-1 block w-full rounded-lg border border-staff-line bg-staff-surface px-3 py-2.5 text-staff-text focus-visible:outline focus-visible:outline-staff-accent-text';
 
 type FeeForm = { kind: 'due' } | { kind: 'payment'; due: FeeDue }
   | { kind: 'correction'; entry: FeeEntry } | { kind: 'void'; targetId: string };
@@ -77,8 +77,8 @@ function FeeEntryForm({ form, memberId, onClose }: { form: FeeForm; memberId: st
   }
 
   return (
-    <form ref={formElement} aria-label={heading} onSubmit={submit} className="space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm">
-      <h3 className="font-semibold text-white">{heading}</h3>
+    <form ref={formElement} aria-label={heading} onSubmit={submit} className="space-y-3 rounded-xl border border-staff-line bg-staff-surface p-4 text-sm">
+      <h3 className="font-semibold text-staff-text">{heading}</h3>
       {form.kind === 'due' && <label className="block">Due description
         <input name="label" required maxLength={120} className={field} placeholder="December membership" />
       </label>}
@@ -106,7 +106,7 @@ function FeeEntryForm({ form, memberId, onClose }: { form: FeeForm; memberId: st
       {(form.kind === 'correction' || form.kind === 'void') && <label className="block">Reason
         <textarea name="reason" required maxLength={250} rows={2} className={field} />
       </label>}
-      {error && <p role="alert" className="text-rose-300">{error}</p>}
+      {error && <p role="alert" className="text-staff-danger">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending}>{pending ? 'Saving…' : heading}</Button>
         <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
@@ -120,7 +120,7 @@ export function FeePagination({ page, total, onPage, label }: { page: number; to
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-2">
       <Button variant="outline" type="button" onClick={() => onPage(page - 1)} disabled={page === 1}>Previous</Button>
-      <span className="text-sm text-slate-400">Page {page} of {Math.max(1, Math.ceil(total / 20))}</span>
+      <span className="text-sm text-staff-muted">Page {page} of {Math.max(1, Math.ceil(total / 20))}</span>
       <Button variant="outline" type="button" onClick={() => onPage(page + 1)} disabled={page * 20 >= total}>Next</Button>
     </nav>
   );
@@ -128,9 +128,9 @@ export function FeePagination({ page, total, onPage, label }: { page: number; to
 
 export function FeeMetric({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
-      <dt className="text-sm text-slate-400">{label}</dt>
-      <dd className="mt-0.5 break-words text-lg font-semibold text-white">{children}</dd>
+    <div className="rounded-xl border border-staff-line bg-staff-surface px-4 py-3">
+      <dt className="text-sm text-staff-muted">{label}</dt>
+      <dd className="mt-0.5 break-words text-lg font-semibold text-staff-text">{children}</dd>
     </div>
   );
 }
@@ -143,12 +143,12 @@ export function MemberFeeLedger({ memberId }: { memberId: string }) {
     queryKey: ['owner', 'fees', 'ledger', memberId, duePage, historyPage],
     queryFn: async () => (await memberFeesApi.ledger(memberId, duePage, historyPage)).data,
   });
-  if (ledger.isPending) return <p role="status" className="text-slate-300">Loading fee ledger…</p>;
-  if (ledger.isError) return <p role="alert" className="text-rose-300">{ledger.error.message}</p>;
+  if (ledger.isPending) return <p role="status" className="text-staff-muted">Loading fee ledger…</p>;
+  if (ledger.isError) return <p role="alert" className="text-staff-danger">{ledger.error.message}</p>;
   const data = ledger.data;
   const closeForm = () => setForm(null);
   return (
-    <div className="space-y-5 text-slate-200">
+    <div className="space-y-5 text-staff-text">
       <dl className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
         <FeeMetric label="Outstanding">{feeAmount(data.outstandingMinor)}</FeeMetric>
         <FeeMetric label="Received">{feeAmount(data.paidMinor)}</FeeMetric>
@@ -156,13 +156,13 @@ export function MemberFeeLedger({ memberId }: { memberId: string }) {
       {!form && <Button type="button" onClick={() => setForm({ kind: 'due' })}>Add due</Button>}
       {form && <FeeEntryForm form={form} memberId={memberId} onClose={closeForm} />}
       <section aria-labelledby="member-fee-dues" className="space-y-2">
-        <h3 id="member-fee-dues" className="font-semibold text-white">Dues</h3>
-        {!data.dues.length && <p className="text-sm text-slate-400">No dues recorded.</p>}
+        <h3 id="member-fee-dues" className="font-semibold text-staff-text">Dues</h3>
+        {!data.dues.length && <p className="text-sm text-staff-muted">No dues recorded.</p>}
         <ul className="space-y-2">
           {data.dues.map(due => (
-            <li key={due.id} className="space-y-2 rounded-lg border border-slate-800 p-3 text-sm">
+            <li key={due.id} className="space-y-2 rounded-lg border border-staff-line p-3 text-sm">
               <div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{due.label}</strong><span>{feeAmount(due.amountMinor)}</span></div>
-              <p className="text-slate-400">Due {due.dueOn} · {due.voided ? 'Voided' : due.openMinor ? feeAmount(due.openMinor) + ' outstanding' : 'Paid'}</p>
+              <p className="text-staff-muted">Due {due.dueOn} · {due.voided ? 'Voided' : due.openMinor ? feeAmount(due.openMinor) + ' outstanding' : 'Paid'}</p>
               {!form && due.openMinor > 0 && (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" onClick={() => setForm({ kind: 'payment', due })}>Record payment</Button>
@@ -175,19 +175,19 @@ export function MemberFeeLedger({ memberId }: { memberId: string }) {
         <FeePagination page={duePage} onPage={setDuePage} total={data.dueCount} label="Dues pages" />
       </section>
       <section aria-labelledby="member-fee-history" className="space-y-2">
-        <h3 id="member-fee-history" className="font-semibold text-white">Fee history</h3>
-        {!data.history.length && <p className="text-sm text-slate-400">No fee entries recorded.</p>}
+        <h3 id="member-fee-history" className="font-semibold text-staff-text">Fee history</h3>
+        {!data.history.length && <p className="text-sm text-staff-muted">No fee entries recorded.</p>}
         <ul className="space-y-2">
           {data.history.map(entry => {
             const isPayment = entry.kind === 'payment' || entry.kind === 'correction';
             return (
-              <li key={entry.id} className="space-y-1 rounded-lg border border-slate-800 p-3 text-sm">
+              <li key={entry.id} className="space-y-1 rounded-lg border border-staff-line p-3 text-sm">
                 <div className="flex flex-wrap justify-between gap-2">
                   <strong>{events[entry.kind]}{entry.replaced ? ' · Superseded' : ''}</strong>
                   {entry.amountMinor !== null && <span>{feeAmount(entry.amountMinor)}</span>}
                 </div>
-                <p className="break-words text-slate-300">{entry.label}{entry.method && ' · ' + methods[entry.method]}{entry.date && ' · ' + entry.date}</p>
-                <p className="break-words text-slate-400">By {entry.actorName || entry.actorId} · {new Date(entry.recordedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
+                <p className="break-words text-staff-muted">{entry.label}{entry.method && ' · ' + methods[entry.method]}{entry.date && ' · ' + entry.date}</p>
+                <p className="break-words text-staff-muted">By {entry.actorName || entry.actorId} · {new Date(entry.recordedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
                 {entry.reference && <p className="break-words">Reference {entry.reference}</p>}
                 {entry.reason && <p className="break-words">Reason {entry.reason}</p>}
                 {!form && !entry.replaced && isPayment && (

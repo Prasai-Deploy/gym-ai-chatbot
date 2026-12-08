@@ -135,7 +135,7 @@ export class NotificationService {
           type: 'system_no_locations',
           severity: 'warning',
           title: 'No Facility Locations Configured',
-          message: 'Add your primary club branch location to activate location-based access control and member check-ins.',
+          message: 'No physical locations are configured. Attendance uses the gym-wide workspace.',
           action_path: undefined,
           action_label: undefined,
           resource_type: 'location',
@@ -209,11 +209,6 @@ export class NotificationService {
     userId: string,
     _role: string
   ): Promise<OrgNotification> {
-    const existing = await this.repository.getNotificationById(orgId, notificationId);
-    if (!existing || existing.type.toLowerCase().startsWith('billing')) {
-      throw new NotFoundError('Notification not found');
-    }
-
     const updated = await this.repository.markAsRead(orgId, notificationId, userId);
     if (!updated) {
       throw new NotFoundError('Notification not found');

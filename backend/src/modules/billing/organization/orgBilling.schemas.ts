@@ -59,7 +59,7 @@ export const OrgWebhookPayloadSchema = z
     id: z.string().optional(),
     created_at: z.number().optional(),
     contains: z.array(z.string()).optional(),
-    payload: z.record(z.any()).optional().default({}),
+    payload: z.record(z.string(), z.unknown()).optional().default({}),
   })
   .passthrough();
 export type OrgWebhookPayload = z.infer<typeof OrgWebhookPayloadSchema>;

@@ -112,7 +112,7 @@ export const getOrganizationMemberDetail = async (req: Request, res: Response, n
       throw new ForbiddenError('Organization tenant context is required');
     }
 
-    const parsedId = z.string().uuid().safeParse(req.params.memberId);
+    const parsedId = z.guid().safeParse(req.params.memberId);
     if (!parsedId.success) throw new ValidationError('Provide a valid member identifier.');
     const memberId = parsedId.data;
 

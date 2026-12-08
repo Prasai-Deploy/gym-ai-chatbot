@@ -550,7 +550,10 @@ export class OrganizationRepository {
       this.supabase.from('attendance_logs').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('status', 'active'),
     ]);
 
-    const totalMembers = membersRes.count ?? 0;
+    if (membersRes.error || typeof membersRes.count !== 'number') {
+      throw new DatabaseError('Unable to count gym members');
+    }
+    const totalMembers = membersRes.count;
     const todayCheckIns = todayAttendanceRes.count ?? 0;
     const currentlyInFacility = activeAttendanceRes.count ?? 0;
 
@@ -561,9 +564,7 @@ export class OrganizationRepository {
         id: 'no-locations',
         level: 'warning',
         title: 'No Gym Locations Configured',
-        description: 'Add your primary club branch location to activate location-based access control.',
-        actionLabel: 'Add Location',
-        actionPath: '/owner/settings',
+        description: 'Attendance uses the gym-wide workspace until a physical location is configured.',
       });
     }
 

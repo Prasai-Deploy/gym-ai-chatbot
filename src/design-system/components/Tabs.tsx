@@ -28,7 +28,7 @@ export const Tabs: React.FC<TabsProps> = ({
   return (
     <div
       className={cn(
-        'flex items-center gap-1 p-1 select-none overflow-x-auto no-scrollbar',
+        'ds-tabs flex items-center gap-1 p-1 select-none overflow-x-auto no-scrollbar',
         variant === 'pill' ? 'bg-[#11141D] border border-white/[0.07] rounded-xl' : 'border-b border-white/[0.08]',
         className
       )}
@@ -55,7 +55,7 @@ export const Tabs: React.FC<TabsProps> = ({
             {isActive && variant === 'pill' && (
               <motion.div
                 layoutId="activeTabPill"
-                className="absolute inset-0 bg-orange-500 rounded-lg shadow-sm shadow-orange-500/20"
+                className="ds-tab-pill absolute inset-0 bg-orange-500 rounded-lg shadow-sm shadow-orange-500/20"
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}
@@ -71,7 +71,7 @@ export const Tabs: React.FC<TabsProps> = ({
             {isActive && variant === 'underline' && (
               <motion.div
                 layoutId="activeTabUnderline"
-                className="absolute bottom-0 left-0 right-0 h-0.5 bg-orange-500 rounded-full"
+                className="ds-tab-underline absolute bottom-0 left-0 right-0 h-0.5 bg-orange-500 rounded-full"
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               />
             )}

@@ -42,7 +42,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>((
       aria-label={ariaLabel}
       disabled={disabled}
       className={cn(
-        'inline-flex items-center justify-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 disabled:pointer-events-none',
+        'ds-icon-button inline-flex items-center justify-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 disabled:pointer-events-none',
         sizeStyles[size],
         variantStyles[variant],
         className

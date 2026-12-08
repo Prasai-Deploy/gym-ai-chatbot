@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { DatabaseError, NotFoundError, PublicAppError, ValidationError } from '@errors/AppError';
 
-const memberIdSchema = z.string().uuid();
+const memberIdSchema = z.guid();
 const kindSchema = z.enum(['workout', 'diet']);
 const titleSchema = z.string().trim().min(1).max(100);
 const instructionsSchema = z.string().trim().min(1).max(6000);

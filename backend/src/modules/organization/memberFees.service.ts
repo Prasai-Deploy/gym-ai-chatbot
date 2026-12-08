@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { DatabaseError, NotFoundError, PublicAppError, ValidationError } from '@errors/AppError';
 
-const id = z.string().uuid();
+const id = z.guid();
 const amountMinor = z.number().int().min(1).max(99_999_999);
 const date = z.string().date();
 const reason = z.string().trim().min(1).max(250);
