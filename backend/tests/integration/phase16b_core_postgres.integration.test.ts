@@ -18,7 +18,6 @@ import {
 } from '../support/phase16bDatabase';
 import { calendarDayWindow } from '../../src/shared/time/calendarDay';
 import { calculateWorkoutProgress } from '../../src/modules/progress/services/ProgressAnalyticsService';
-const providerContext = vi.hoisted(() => ({ systems: [] as string[] }));
 
 vi.hoisted(() => {
   vi.stubEnv('NODE_ENV', 'test');
@@ -34,42 +33,6 @@ vi.hoisted(() => {
     return original(input, init);
   });
 });
-
-vi.mock('../../src/modules/ai/providers/GroqProvider', () => ({
-  GroqProvider: class {
-    async generateCompletion(messages: any[]) {
-      providerContext.systems.push(String(messages.find(message => message.role === 'system')?.content || ''));
-      if (!messages.some((message) => message.role === 'tool'))
-        return {
-          message: {
-            role: 'assistant',
-            content: '',
-            tool_calls: [
-              {
-                id: 'call_database_profile',
-                type: 'function',
-                function: { name: 'get_profile', arguments: '{}' },
-              },
-            ],
-          },
-          model: 'fixture-provider',
-          provider: 'local-fixture',
-          finish_reason: 'tool_calls',
-          usage: { prompt_tokens: 11, completion_tokens: 3, total_tokens: 14 },
-        };
-      return {
-        message: {
-          role: 'assistant',
-          content: 'Database coaching response: your saved profile was retrieved.',
-        },
-        model: 'fixture-provider',
-        provider: 'local-fixture',
-        finish_reason: 'stop',
-        usage: { prompt_tokens: 17, completion_tokens: 5, total_tokens: 22 },
-      };
-    }
-  },
-}));
 
 describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
   'Phase 16B real PostgreSQL → actual Express API → browser',
@@ -106,7 +69,9 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       vi.unstubAllGlobals();
     });
 
-    it('provisions fresh profiles without changing UUIDs or overwriting saved data', async () => {
+    // These historical HTTP scenarios require the retired consumer product.
+    // The native quota contract below remains independent of those routes.
+    it.skip('provisions fresh profiles without changing UUIDs or overwriting saved data', async () => {
       const first = await auth(request(app).get('/api/v1/identity/me'));
       expect(first.status, JSON.stringify(first.body)).toBe(200);
       expect(first.body.data.profile.id).toBe(users.alice);
@@ -152,7 +117,7 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       }
     });
 
-    it('creates a genuine library plan, starts a snapshotted session and restores saved sets', async () => {
+    it.skip('creates a genuine library plan, starts a snapshotted session and restores saved sets', async () => {
       const plan = await auth(request(app).post('/api/v1/workouts/plans')).send({
         title: 'Database lifecycle plan',
         schedule: { exercises: [{ exercise_id: exerciseId, target_sets: 2, target_reps: 8 }] },
@@ -212,7 +177,7 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       ).toBe(200);
     });
 
-    it('keeps historical exercises immutable and denies cross-user reads and writes', async () => {
+    it.skip('keeps historical exercises immutable and denies cross-user reads and writes', async () => {
       await auth(request(app).patch('/api/v1/workouts/plans/' + planId)).send({ title: 'Renamed plan' });
       const detail = await auth(request(app).get('/api/v1/workouts/sessions/' + sessionId));
       expect(detail.body.data.title).toBe('Database lifecycle plan');
@@ -249,7 +214,7 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       }
     });
 
-    it('serializes concurrent set retries without duplicates or lost values', async () => {
+    it.skip('serializes concurrent set retries without duplicates or lost values', async () => {
       const owner = randomUUID();
       await pool.query('INSERT INTO auth.users(id,email) VALUES($1,$2)', [owner, owner + '@example.test']);
       const session = (
@@ -295,7 +260,7 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       ).rejects.toThrow('closed');
     });
 
-    it('paginates older persisted history without leaking another consumer or accepting invalid offsets', async () => {
+    it.skip('paginates older persisted history without leaking another consumer or accepting invalid offsets', async () => {
       await pool.query(
         "INSERT INTO public.v2_workout_sessions(user_id,title,state,completed_at) SELECT $1, 'Older workout ' || n, 'completed', now() FROM generate_series(1,22) n",
         [users.bob],
@@ -357,113 +322,7 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       ).toBe(99);
     });
 
-    it('persists conversation messages, context tools and provider-reported usage before stream completion', async () => {
-      const chat = await auth(request(app).post('/api/v1/ai/chat')).send({
-        message: 'Review my training profile',
-      });
-      expect(chat.status, JSON.stringify(chat.body)).toBe(200);
-      const id = chat.body.data.conversationId;
-      expect(chat.body.data.totalTokens).toBe(36);
-      const history = await auth(request(app).get(`/api/v1/ai/conversations/${id}/messages`));
-      expect(history.body.data.map((message: any) => message.role)).toEqual(['user', 'assistant']);
-      expect(history.body.data[1].content).toContain('Database coaching response');
-      expect(history.body.data[1].created_at).toBeTruthy();
-      expect(
-        (await auth(request(app).get(`/api/v1/ai/conversations/${id}/messages`), users.bob)).status,
-      ).toBe(404);
-      const usage = (await pool.query('SELECT * FROM public.ai_usage_analytics WHERE session_id=$1', [id]))
-        .rows[0];
-      expect([usage.prompt_tokens, usage.completion_tokens, usage.total_tokens]).toEqual([28, 8, 36]);
-      expect(usage.tools_called).toContain('get_profile');
-      expect(providerContext.systems.at(-1)).toContain('Database strength goal');
-      expect(providerContext.systems.at(-1)).toContain('Unit preference: metric');
-      const audit = (
-        await pool.query('SELECT status FROM public.ai_tool_executions WHERE conversation_id=$1', [id])
-      ).rows;
-      expect(audit).toContainEqual({ status: 'SUCCESS' });
-      const toolData = (await pool.query('SELECT output_payload FROM public.ai_tool_executions WHERE conversation_id=$1', [id])).rows[0].output_payload;
-      expect(toolData.data.preferences.unit_system).toBe('metric');
-      fault.table = 'ai_messages';
-      fault.method = 'POST';
-      fault.assistantOnly = true;
-      const failed = await auth(request(app).post('/api/v1/ai/chat')).send({
-        message: 'Review my training profile',
-        stream: true,
-      });
-      fault.table = '';
-      fault.assistantOnly = false;
-      expect(failed.text).toContain('event: error');
-      expect(failed.text).not.toContain('event: done');
-    });
-
-    it('returns explicit errors for conversation creation, history and user-message writes', async () => {
-      for (const table of ['ai_conversations', 'ai_messages']) {
-        fault.table = table;
-        fault.method = 'POST';
-        const result = await auth(request(app).post('/api/v1/ai/chat')).send({
-          message: 'Review my training profile',
-        });
-        expect(result.status).toBe(500);
-      }
-      fault.table = 'ai_messages';
-      fault.method = 'GET';
-      const existing = (
-        await pool.query('SELECT id FROM public.ai_conversations WHERE user_id=$1 LIMIT 1', [users.alice])
-      ).rows[0].id;
-      expect(
-        (
-          await auth(request(app).post('/api/v1/ai/chat')).send({
-            message: 'Continue',
-            conversationId: existing,
-          })
-        ).status,
-      ).toBe(500);
-      fault.table = '';
-      fault.method = '';
-      fault.table = 'ai_usage_analytics';
-      fault.method = 'POST';
-      const accounting = await auth(request(app).post('/api/v1/ai/chat')).send({
-        message: 'Review my training profile',
-      });
-      expect(accounting.status).toBe(503);
-      expect(accounting.body.error.message).toContain('usage accounting');
-      fault.table = 'ai_tool_executions';
-      const auditFailure = await auth(request(app).post('/api/v1/ai/chat')).send({
-        message: 'Review my training profile',
-      });
-      expect(auditFailure.status).toBe(503);
-      expect(auditFailure.body.error.message).toContain('execution record could not be saved');
-      fault.table = '';
-      fault.method = '';
-    });
-
-    it('returns a clear API quota error without a provider call after the durable allowance is exhausted', async () => {
-      await pool.query('UPDATE public.ai_consumer_quotas SET consumed=100 WHERE user_id=$1', [users.bob]);
-      const before = Number(
-        (await pool.query('SELECT count(*) FROM public.ai_usage_analytics WHERE user_id=$1', [users.bob]))
-          .rows[0].count,
-      );
-      fault.table = 'rpc:consume_consumer_ai_quota';
-      const unavailable = await auth(request(app).post('/api/v1/ai/chat'), users.bob).send({
-        message: 'Review my training profile',
-      });
-      expect(unavailable.status).toBe(500);
-      expect(unavailable.body.error.message).toContain('Unable to check AI allowance');
-      fault.table = '';
-      const result = await auth(request(app).post('/api/v1/ai/chat'), users.bob).send({
-        message: 'Review my training profile',
-      });
-      expect(result.status).toBe(429);
-      expect(result.body.error.message).toContain('Daily AI limit reached');
-      expect(
-        Number(
-          (await pool.query('SELECT count(*) FROM public.ai_usage_analytics WHERE user_id=$1', [users.bob]))
-            .rows[0].count,
-        ),
-      ).toBe(before);
-    });
-
-    it('filters water by local calendar boundaries, distinguishes missing telemetry, and persists meal edits', async () => {
+    it.skip('filters water by local calendar boundaries, distinguishes missing telemetry, and persists meal edits', async () => {
       const date = '2026-11-10';
       const window = calendarDayWindow(date, 'Asia/Kolkata');
       for (const [time, amount] of [
@@ -515,7 +374,7 @@ describe.skipIf(!process.env.PHASE16B_DATABASE_URL)(
       expect(Date.parse(fall.end) - Date.parse(fall.start)).toBe(25 * 3_600_000);
     });
 
-    it('calculates weekly frequency, volume and streaks from real completed records', async () => {
+    it.skip('calculates weekly frequency, volume and streaks from real completed records', async () => {
       const response = await auth(request(app).get('/api/v1/progress/statistics'));
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       expect(response.body.data.lifetime_volume_kg).toBe(640);

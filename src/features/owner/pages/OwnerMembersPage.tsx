@@ -9,6 +9,9 @@ import { useOwnerMembers } from '../hooks/useOwnerMembers';
 import { useOwnerOverview } from '../hooks/useOwnerOverview';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { Users, AlertCircle, RefreshCw } from '../../../design-system/icons';
+import { Drawer } from '../../../design-system/components/Drawer';
+import { Button } from '../../../design-system/components/Button';
+import { MemberCsvImport, MemberOnboardingForm } from '../../../design-system/owner/MemberOnboarding';
 
 export const OwnerMembersPage: React.FC = () => {
   const { data: overview } = useOwnerOverview();
@@ -20,6 +23,7 @@ export const OwnerMembersPage: React.FC = () => {
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [onboarding, setOnboarding] = useState<'add' | 'import' | null>(null);
 
   const primaryLocation =
     overview?.locations?.find((l) => l.is_primary)?.name || overview?.locations?.[0]?.name;
@@ -67,8 +71,6 @@ export const OwnerMembersPage: React.FC = () => {
         organizationName={overview?.organization?.name || ''}
         primaryLocationName={primaryLocation}
         totalLocations={overview?.locations?.length}
-        status={overview?.organization?.status}
-        currentOrgId={overview?.organization?.id}
       />
 
       {/* Navigation Bar */}
@@ -85,6 +87,10 @@ export const OwnerMembersPage: React.FC = () => {
             <p className="text-xs text-slate-400 mt-0.5">
               Organization member roster and facility attendance logs.
             </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => setOnboarding('add')}>Add member</Button>
+            <Button type="button" variant="outline" onClick={() => setOnboarding('import')}>Import CSV</Button>
           </div>
         </div>
 
@@ -137,7 +143,7 @@ export const OwnerMembersPage: React.FC = () => {
           ) : (
             <EmptyState
               title="No Members Yet"
-              description="Your facility roster is currently empty. Invite members or staff from the overview dashboard."
+              description="Add a member or import your gym roster."
               icon={<Users className="w-8 h-8 text-slate-500" />}
             />
           )
@@ -168,6 +174,11 @@ export const OwnerMembersPage: React.FC = () => {
         isOpen={isDrawerOpen}
         onClose={handleCloseDrawer}
       />
+      <Drawer isOpen={onboarding !== null} onClose={() => setOnboarding(null)}
+        title={onboarding === 'import' ? 'Import members' : 'Add member'}>
+        {onboarding === 'add' && <MemberOnboardingForm onSaved={() => { setPage(1); setOnboarding(null); }} />}
+        {onboarding === 'import' && <MemberCsvImport />}
+      </Drawer>
     </div>
   );
 };

@@ -13,7 +13,7 @@ import {
   MemberDetailView,
 } from './organization.types';
 import { ForbiddenError, ValidationError, NotFoundError } from '@errors/AppError';
-import { UserRole } from '@middleware/rbac.middleware';
+import { OWNER_WORKSPACE_ROLES, UserRole } from '@middleware/rbac.middleware';
 
 export const ORGANIZATION_STAFF_ROLES: UserRole[] = [
   'Platform Super Admin',
@@ -24,14 +24,7 @@ export const ORGANIZATION_STAFF_ROLES: UserRole[] = [
   'Nutritionist',
 ];
 
-export const ALLOWED_INVITE_ROLES: UserRole[] = [
-  'Organization Owner',
-  'Gym Manager',
-  'Trainer',
-  'Nutritionist',
-  'Front Desk',
-  'Member',
-];
+export const ALLOWED_INVITE_ROLES: UserRole[] = ['Organization Owner', 'Trainer'];
 
 export class OrganizationService {
   constructor(private readonly repository: OrganizationRepository = new OrganizationRepository()) {}
@@ -112,8 +105,7 @@ export class OrganizationService {
       throw new ForbiddenError('Demo users are not authorized to send invitations');
     }
 
-    const authorizedInviterRoles = ['Platform Super Admin', 'Organization Owner', 'Gym Manager'];
-    if (!authorizedInviterRoles.includes(callerRole)) {
+    if (!OWNER_WORKSPACE_ROLES.some(role => role === callerRole)) {
       throw new ForbiddenError(`Role '${callerRole}' is not authorized to issue organization invitations`);
     }
 
@@ -125,11 +117,6 @@ export class OrganizationService {
 
     if (!ALLOWED_INVITE_ROLES.includes(targetRole)) {
       throw new ValidationError(`Invalid role '${dto.roleKey}' specified for invitation`);
-    }
-
-    // 3. Prevent privilege escalation
-    if (callerRole === 'Gym Manager' && (targetRole === 'Organization Owner' || targetRole === 'Gym Manager')) {
-      throw new ForbiddenError('Gym Managers cannot invite Organization Owners or other Gym Managers');
     }
 
     // 4. Validate location if specified
@@ -186,6 +173,10 @@ export class OrganizationService {
       throw new NotFoundError('Invalid invitation token');
     }
 
+    if (!ALLOWED_INVITE_ROLES.includes(invitation.role_key as UserRole)) {
+      throw new ForbiddenError('Invitation contains an unauthorized role');
+    }
+
     // 3. Status checks
     if (invitation.status !== 'pending') {
       throw new ValidationError(`Invitation is no longer valid (status: ${invitation.status})`);
@@ -200,10 +191,6 @@ export class OrganizationService {
     // 5. Email matching check
     if (invitation.email.toLowerCase() !== userEmail.toLowerCase()) {
       throw new ForbiddenError('Authenticated email does not match invitation recipient email');
-    }
-
-    if (!ALLOWED_INVITE_ROLES.includes(invitation.role_key as UserRole)) {
-      throw new ForbiddenError('Invitation contains an unauthorized role');
     }
 
     // 6. Upsert membership
@@ -259,7 +246,7 @@ export class OrganizationService {
       throw new ForbiddenError('Platform Super Admin role cannot be granted at the organization level');
     }
 
-    if (!ALLOWED_INVITE_ROLES.includes(newRole as UserRole)) {
+    if (newRole !== 'Member' && !ALLOWED_INVITE_ROLES.includes(newRole as UserRole)) {
       throw new ValidationError(`Invalid role '${newRole}' specified`);
     }
 

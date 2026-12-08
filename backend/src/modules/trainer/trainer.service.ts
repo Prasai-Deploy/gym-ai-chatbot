@@ -1,4 +1,5 @@
 import { TrainerRepository } from './trainer.repository';
+import { z } from 'zod';
 import {
   TrainerListItem,
   TrainerDetailView,
@@ -23,7 +24,7 @@ export class TrainerService {
     orgId: string,
     search?: string
   ): Promise<TrainerListItem[]> {
-    const allowedRoles = ['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Trainer'];
+    const allowedRoles = ['Platform Super Admin', 'Organization Owner'];
     if (!allowedRoles.includes(callerRole)) {
       throw new ForbiddenError(`Role '${callerRole}' is not authorized to view the trainer roster`);
     }
@@ -40,10 +41,10 @@ export class TrainerService {
     orgId: string,
     trainerUserId: string
   ): Promise<TrainerDetailView> {
-    const isOwnerOrManager = ['Platform Super Admin', 'Organization Owner', 'Gym Manager'].includes(callerRole);
+    const canManageGym = ['Platform Super Admin', 'Organization Owner'].includes(callerRole);
     const isSelfTrainer = callerRole === 'Trainer' && callerUserId === trainerUserId;
 
-    if (!isOwnerOrManager && !isSelfTrainer) {
+    if (!canManageGym && !isSelfTrainer) {
       throw new ForbiddenError('Unauthorized to inspect this trainer assignment details');
     }
 
@@ -64,19 +65,25 @@ export class TrainerService {
     orgId: string,
     dto: AssignMemberDTO
   ): Promise<TrainerMemberAssignmentRecord> {
-    const allowedManagementRoles = ['Platform Super Admin', 'Organization Owner', 'Gym Manager'];
+    const allowedManagementRoles = ['Platform Super Admin', 'Organization Owner'];
     if (!allowedManagementRoles.includes(callerRole)) {
       throw new ForbiddenError(`Role '${callerRole}' is not authorized to manage trainer assignments`);
     }
 
-    if (!dto.trainerUserId || !dto.memberUserId) {
-      throw new ValidationError('Both trainerUserId and memberUserId are required');
+    if (!dto?.trainerUserId || (!dto.memberUserId && !dto.memberId) || (dto.memberId && dto.memberUserId)
+        || (dto.memberId && !z.string().uuid().safeParse(dto.memberId).success)
+        || typeof dto.trainerUserId !== 'string' || (dto.memberUserId && typeof dto.memberUserId !== 'string')) {
+      throw new ValidationError('Provide a trainer and one member identifier.');
     }
 
     // A member cannot self-assign as their own trainer
     if (dto.trainerUserId === dto.memberUserId) {
       throw new ValidationError('A member cannot be assigned to themselves as a trainer');
     }
+
+    const assignment = await this.repository.assignGymMember(orgId, dto.trainerUserId, dto.memberId, dto.memberUserId);
+    if (assignment) return assignment;
+    if (!dto.memberUserId) throw new ValidationError('Provide a member identifier.');
 
     // Verify trainer belongs to organization with role = 'Trainer'
     const isTrainerValid = await this.repository.isTrainerInOrg(orgId, dto.trainerUserId);
@@ -102,18 +109,18 @@ export class TrainerService {
     }
 
     // Create new assignment
-    const assignment = await this.repository.createAssignment({
+    const legacyAssignment = await this.repository.createAssignment({
       organization_id: orgId,
       trainer_user_id: dto.trainerUserId,
       member_user_id: dto.memberUserId,
       status: 'active',
     });
 
-    if (!assignment) {
+    if (!legacyAssignment) {
       throw new ValidationError('Failed to record trainer assignment');
     }
 
-    return assignment;
+    return legacyAssignment;
   }
 
   /**
@@ -125,7 +132,7 @@ export class TrainerService {
     orgId: string,
     assignmentId: string
   ): Promise<boolean> {
-    const allowedManagementRoles = ['Platform Super Admin', 'Organization Owner', 'Gym Manager'];
+    const allowedManagementRoles = ['Platform Super Admin', 'Organization Owner'];
     if (!allowedManagementRoles.includes(callerRole)) {
       throw new ForbiddenError(`Role '${callerRole}' is not authorized to remove trainer assignments`);
     }

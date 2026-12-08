@@ -35,19 +35,19 @@ describe('historical payments read boundary', () => {
   });
 });
 
-describe('safe consumer continuation and errors', () => {
+describe('safe staff continuation and errors', () => {
   it.each(['/pricing', '/pricing?interval=yearly', '/membership-required', 'https://example.test', '//example.test'])
     ('maps retired or untrusted destination %s to the dashboard', (path) => {
-      expect(authReturnPath(path)).toBe('/v3/dashboard');
+      expect(authReturnPath(path)).toBe('/owner');
     });
   it.each(['/checkout/success', '/checkout/cancel?interval=monthly', '/v3/billing'])
-    ('maps historical payment return %s to the profile', (path) => {
-      expect(authReturnPath(path)).toBe('/v3/profile');
+    ('maps historical payment return %s to the staff workspace', (path) => {
+      expect(authReturnPath(path)).toBe('/owner');
     });
   it('keeps redirects from retired bookmarks in the correct workspace', () => {
-    expect(authReturnPath('/owner/billing')).toBe('/owner/dashboard');
-    expect(authReturnPath('/past-payments')).toBe('/v3/profile');
-    expect(authReturnPath('/v3/profile')).toBe('/v3/profile');
+    expect(authReturnPath('/owner/billing')).toBe('/owner');
+    expect(authReturnPath('/past-payments')).toBe('/owner');
+    expect(authReturnPath('/v3/profile')).toBe('/owner');
   });
   it('does not turn old subscription errors into a purchase prompt', () => {
     expect(consumerErrorMessage({ code: 'SUBSCRIPTION_REQUIRED', message: 'Start a subscription' }, 'failed'))

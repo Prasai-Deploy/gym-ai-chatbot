@@ -3,6 +3,7 @@ import { MemberListItem } from '../../../api/organizationApi';
 import { Badge } from '../../../design-system/components/Badge';
 import { LoadingSkeleton } from '../../../design-system/components/LoadingSkeleton';
 import { ChevronRight } from '../../../design-system/icons';
+import { MemberRenewal } from '../../../design-system/owner/MemberOnboarding';
 
 interface OwnerMemberTableProps {
   members: MemberListItem[];
@@ -125,6 +126,7 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
                       >
                         {member.status === 'active' ? 'Active' : 'Inactive'}
                       </Badge>
+                      <MemberRenewal date={member.renewalDate} />
                     </div>
                   </td>
 
@@ -230,6 +232,7 @@ export const OwnerMemberTable: React.FC<OwnerMemberTableProps> = ({
                   >
                     {member.status === 'active' ? 'Active' : 'Inactive'}
                   </Badge>
+                  <MemberRenewal date={member.renewalDate} />
                 </div>
 
                 <span className="text-xs text-slate-400 whitespace-nowrap">

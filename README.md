@@ -1,36 +1,29 @@
 # STRIVA V2
 
-STRIVA V2 is a free fitness app with TRINETRA coaching. Signed-in members can use the dashboard, workout plans and set tracking, meals and hydration, progress, and profile settings. Gym operations remain a separate area with role-based access.
+STRIVA is a multi-gym management application for gym owners, trainers, and platform administrators. Owners have a gym workspace for member records, trainer assignments, attendance, and operational analytics. Trainers sign in to see their own active assignments. Members have no app workspace.
 
-## Submission scope
+The public landing page is at `/`, with proposed monthly gym plans under `/#pricing`. The pricing section describes future packaging and has no subscription activation. Existing staff accounts sign in at `/login`.
 
-The active application has no pricing or checkout screens. Consumer and organization billing endpoints, webhooks, and billing reports are retired. Existing checkout bookmarks redirect to a supported page. Core fitness endpoints require authentication and do not check subscription state. TRINETRA still applies its server-side consumer quota.
+The staff MVP includes member onboarding, trainer assignment, attendance, manual dues and payment records, gym exports, staff-authored workout and diet plans, gym switching, and platform gym setup. Consumer fitness, chat, automated coaching, subscription checkout, and payment webhooks are retired from the running app. Historical records are retained.
 
-STRIVA has disabled Razorpay mandate setup. Historical payments and provider references are retained, and future organization billing remains separate from consumer access. Existing provider-side mandate status is managed separately. This version is intended for review in an isolated environment.
+## Local verification
 
-## Local review
-
-After installing the root workspace dependencies, run these checks from the repository root. The focused tests use fixtures and do not need provider credentials or a running application.
+After installing the workspace dependencies, run these checks from the repository root:
 
 ```sh
 npm run typecheck
 node node_modules/vitest/vitest.mjs run --config src/tests/vitest.config.ts --configLoader native --no-cache
 node node_modules/vitest/vitest.mjs run --config backend/tests/phase17.vitest.config.ts --configLoader native --no-cache
+npm run build:frontend
+npm run build:backend
 ```
 
-For an isolated interactive review, use test-only Supabase and Groq settings from the checked-in environment examples. The root scripts provide separate frontend and backend builds. The current API surface and database prerequisites are in [the API specification](docs/STRIVA_V2_API_SPEC.md).
+The commands run the staff MVP verification suites. The broader backend suite includes older contracts for the consumer application and its previous role model. For the frontend build, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the intended environment. A build-only check can use synthetic values. For interactive testing, use an isolated Supabase environment with staff accounts and the compatible schema described in the roadmap. Keep `SUPABASE_SERVICE_ROLE_KEY` server-side.
 
-Phase 16B supplies the workout RPCs, fitness fields, and durable AI quota. The prepared Phase 16E signup migration removes subscription creation from new signups after it is applied to a compatible database. The Phase 17 write-policy migration also requires native validation. The historical migration directory must not be replayed as a fresh-install baseline.
+- [Architecture and database dependencies](docs/STRIVA_V2_ARCHITECTURE.md)
+- [Staff API and retired routes](docs/STRIVA_V2_API_SPEC.md)
+- [Product transition and handoff](docs/STRIVA_V2_ROADMAP.md)
 
-Public launch remains gated on native signup and role-based database checks, including suspended organization members. Review the local fixture results separately from actual Auth, PostgREST, and provider behavior.
+## Team
 
-## 👥 The Team
-This project is the result of a collaborative, equal-effort initiative by the founding team at **Prasai Cloud**:
-
-* **Debosmita Ghosh**
-* **Kinjal Dutta**
-* **Priyanshu Kumar Paswan**
-
-Each member contributed equally to the research, development, AI integration, and strategic deployment of this ecosystem.
-
----
+STRIVA was founded at **Prasai Cloud** by Debosmita Ghosh, Kinjal Dutta, and Priyanshu Kumar Paswan.

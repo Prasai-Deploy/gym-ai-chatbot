@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { workoutApi } from '../../../src/api/workoutApi';
 import { httpClient } from '../../../src/api/httpClient';
-import { dashboardService } from '../../../src/features/dashboard/services/dashboard.service';
 import { NutritionRepository } from '../../src/modules/nutrition/repositories/NutritionRepository';
 import { NutritionService } from '../../src/modules/nutrition/services/NutritionService';
 import { V2WorkoutSessionRepository } from '../../src/modules/workout/repositories/V2WorkoutSessionRepository';
@@ -182,30 +181,9 @@ describe('DB-4L: Application Integration Remediation Regression Suite', () => {
   describe('Remediation 2: Dashboard Meal and Hydration Logging', () => {
     const userId = 'a1bf8b11-e2c7-4f7f-9d36-5af53418e20b';
 
-    it('routes dashboard water addition to canonical POST /nutrition/water', async () => {
-      const postSpy = vi.spyOn(httpClient, 'post').mockResolvedValue({
-        id: 1,
-        amount_ml: 350,
-        created_at: new Date().toISOString(),
-      } as any);
 
-      const success = await dashboardService.addWater(350);
-      expect(postSpy).toHaveBeenCalledWith('/nutrition/water', { amount_ml: 350 });
-      expect(success).toBe(true);
-    });
 
-    it('routes dashboard today water query to canonical GET /nutrition/daily', async () => {
-      const getSpy = vi.spyOn(httpClient, 'get').mockResolvedValue({
-        date: '2026-10-12',
-        totalCalories: 1800,
-        totalWaterMl: 2250,
-        meals: [],
-      } as any);
 
-      const result: any = await dashboardService.fetchTodayWater();
-      expect(getSpy).toHaveBeenCalledWith('/nutrition/daily');
-      expect(result.summary.total_consumed).toBe(2250);
-    });
 
     it('creates multiple meals independently on the same date without upsert conflict', async () => {
       const insertedMeals: any[] = [];

@@ -4,7 +4,6 @@ import { NutritionService } from '../../src/modules/nutrition/services/Nutrition
 import { V2WorkoutSessionRepository } from '../../src/modules/workout/repositories/V2WorkoutSessionRepository';
 import { WorkoutPlanRepository } from '../../src/modules/workout/repositories/WorkoutPlanRepository';
 import { WorkoutExecutionService } from '../../src/modules/workout/services/WorkoutExecutionService';
-import { ContextBuilder } from '../../src/modules/ai/core/ContextBuilder';
 import { AppError } from '../../src/errors/AppError';
 
 describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () => {
@@ -284,98 +283,4 @@ describe('DB-4C: Nutrition & Workout Repository & Service Contract Suite', () =>
   // ==========================================
   // SECTION 3: TRINETRA CONTEXT & TELEMETRY
   // ==========================================
-  describe('3. TRINETRA Context & Explicit Failure Telemetry', () => {
-    it('sets telemetryStatus offline and formats explicit failure warning when nutrition query fails', async () => {
-      const mockIdentity: any = {
-        getProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { email: 'athlete@example.com', full_name: 'Athlete' } }),
-        getFitnessProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { level: 'advanced' } }),
-        getPreferences: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { unit_system: 'metric' } }),
-      };
-
-      const mockWorkout: any = {
-        getTodayWorkout: vi.fn().mockResolvedValue({
-          isSuccess: () => true,
-          value: { activeSession: { title: 'Chest Hypertrophy', state: 'started' }, latestPlan: null },
-        }),
-      };
-
-      // Injected failure in nutrition service
-      const mockNutrition: any = {
-        getDailySummary: vi.fn().mockResolvedValue({
-          isSuccess: () => false,
-          error: new AppError('Database connection failure', 500),
-        }),
-      };
-
-      const mockSupabase: any = {
-        from: vi.fn().mockReturnValue({
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
-              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
-          order: vi.fn().mockReturnThis(),
-          limit: vi.fn().mockReturnThis(),
-          maybeSingle: vi.fn().mockResolvedValue({ data: null }),
-          then: vi.fn().mockImplementation((resolve) => resolve({ data: [], error: null })),
-        }),
-      };
-
-      const builder = new ContextBuilder(mockSupabase, mockIdentity, mockWorkout, mockNutrition);
-      const ctx = await builder.buildContext(userId);
-
-      expect(ctx.telemetryStatus.nutritionOnline).toBe(false);
-      expect(ctx.telemetryStatus.workoutOnline).toBe(true);
-      expect(ctx.nutrition).toBeNull();
-
-      const summary = builder.formatContextSummary(ctx);
-      expect(summary).toContain('Nutrition Today: [Telemetry Offline - database query failed]');
-      expect(summary).toContain("Active session 'Chest Hypertrophy' (started)");
-      expect(summary).not.toContain('0 kcal consumed');
-    });
-
-    it('sets telemetryStatus offline and formats explicit failure warning when workout query fails', async () => {
-      const mockIdentity: any = {
-        getProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { email: 'athlete@example.com', full_name: 'Athlete' } }),
-        getFitnessProfile: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { level: 'advanced' } }),
-        getPreferences: vi.fn().mockResolvedValue({ isSuccess: () => true, value: { unit_system: 'metric' } }),
-      };
-
-      // Injected failure in workout service
-      const mockWorkout: any = {
-        getTodayWorkout: vi.fn().mockResolvedValue({
-          isSuccess: () => false,
-          error: new AppError('Database schema lock error', 500),
-        }),
-      };
-
-      const mockNutrition: any = {
-        getDailySummary: vi.fn().mockResolvedValue({
-          isSuccess: () => true,
-          value: { totalCalories: 2100, totalProtein: 160, totalCarbs: 220, totalFats: 65, totalWaterMl: 3000 },
-        }),
-      };
-
-      const mockSupabase: any = {
-        from: vi.fn().mockReturnValue({
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
-              gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
-          order: vi.fn().mockReturnThis(),
-          limit: vi.fn().mockReturnThis(),
-          maybeSingle: vi.fn().mockResolvedValue({ data: null }),
-          then: vi.fn().mockImplementation((resolve) => resolve({ data: [], error: null })),
-        }),
-      };
-
-      const builder = new ContextBuilder(mockSupabase, mockIdentity, mockWorkout, mockNutrition);
-      const ctx = await builder.buildContext(userId);
-
-      expect(ctx.telemetryStatus.workoutOnline).toBe(false);
-      expect(ctx.telemetryStatus.nutritionOnline).toBe(true);
-      expect(ctx.todayWorkout).toBeNull();
-
-      const summary = builder.formatContextSummary(ctx);
-      expect(summary).toContain('Today Workout: [Telemetry Offline - database query failed]');
-      expect(summary).toContain('Nutrition Today: 2100 kcal consumed');
-    });
-  });
 });

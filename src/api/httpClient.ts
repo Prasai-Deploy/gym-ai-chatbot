@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { supabase } from '../lib/supabase';
 import { consumerErrorMessage } from '../utils/consumerErrors';
+import { needsGymSelector, verifiedGymFor } from '../lib/gymWorkspace';
 
 export const httpClient = axios.create({
   baseURL: '/api/v1',
@@ -14,6 +15,14 @@ httpClient.interceptors.request.use(async (config) => {
   const { data: { session } } = await supabase.auth.getSession();
   if (session?.access_token) {
     config.headers.Authorization = `Bearer ${session.access_token}`;
+    if (needsGymSelector(config.url)) {
+      const gym = verifiedGymFor(session.user.id);
+      const selector = config.headers.get('X-Organization-ID');
+      if (!gym || (selector !== undefined && selector !== null && selector !== gym)) {
+        throw new Error('Open a verified gym workspace before using this action.');
+      }
+      config.headers.set('X-Organization-ID', gym);
+    }
   }
   return config;
 }, (error) => {

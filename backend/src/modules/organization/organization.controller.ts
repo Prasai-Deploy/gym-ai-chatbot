@@ -1,11 +1,20 @@
 import { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { supabaseAdmin } from '@database/supabase';
 import { getRole } from '@middleware/rbac.middleware';
 import { OrganizationRepository } from './organization.repository';
 import { ORGANIZATION_STAFF_ROLES, OrganizationService } from './organization.service';
-import { ForbiddenError, NotFoundError } from '@errors/AppError';
+import { ForbiddenError, NotFoundError, ValidationError } from '@errors/AppError';
 
 const service = new OrganizationService(new OrganizationRepository(supabaseAdmin));
+
+const memberDirectoryQuery = z.object({
+  page: z.string().regex(/^\d+$/).default('1').transform(Number).pipe(z.number().int().min(1).max(10000)),
+  limit: z.string().regex(/^\d+$/).default('10').transform(Number).pipe(z.number().int().min(1).max(100)),
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(['all', 'active', 'trial', 'inactive']).default('all'),
+  role: z.string().trim().max(50).optional(),
+});
 
 export const getOrganizationDetails = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -81,13 +90,9 @@ export const getOrganizationMembers = async (req: Request, res: Response, next: 
       throw new ForbiddenError('Organization tenant context is required');
     }
 
-    const page = parseInt(req.query.page as string, 10) || 1;
-    const limit = parseInt(req.query.limit as string, 10) || 10;
-    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
-    const status = typeof req.query.status === 'string' ? (req.query.status as any) : undefined;
-    const role = typeof req.query.role === 'string' ? req.query.role : undefined;
-
-    const result = await service.getPaginatedMembers(orgId, { page, limit, search, status, role });
+    const filters = memberDirectoryQuery.safeParse(req.query);
+    if (!filters.success) throw new ValidationError('Check the member directory filters and page size.');
+    const result = await service.getPaginatedMembers(orgId, filters.data);
 
     res.json({
       success: true,
@@ -107,10 +112,9 @@ export const getOrganizationMemberDetail = async (req: Request, res: Response, n
       throw new ForbiddenError('Organization tenant context is required');
     }
 
-    const memberId = req.params.memberId;
-    if (!memberId) {
-      throw new ForbiddenError('Member identifier is required');
-    }
+    const parsedId = z.string().uuid().safeParse(req.params.memberId);
+    if (!parsedId.success) throw new ValidationError('Provide a valid member identifier.');
+    const memberId = parsedId.data;
 
     const member = await service.getMemberDetails(orgId, memberId);
     if (!member) {

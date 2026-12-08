@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, CalendarCheck, Sparkles, Dumbbell, MapPin, UserCheck, ArrowRight } from 'lucide-react';
+import { Users, CalendarCheck, Dumbbell, MapPin, UserCheck, ArrowRight } from 'lucide-react';
 
 interface OwnerQuickActionsProps {
   onScrollToStaff?: () => void;
@@ -27,7 +27,7 @@ export const OwnerQuickActions: React.FC<OwnerQuickActionsProps> = ({
       </div>
 
       {/* Primary Action Tiles */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {/* Action 1: Front Desk Check-In */}
         <button
           type="button"
@@ -65,7 +65,7 @@ export const OwnerQuickActions: React.FC<OwnerQuickActionsProps> = ({
                 Member Directory
               </span>
               <span className="text-xs text-slate-400 block font-sans mt-0.5 truncate">
-                Search profiles & trial dates
+                Find member records
               </span>
             </div>
           </div>
@@ -94,27 +94,6 @@ export const OwnerQuickActions: React.FC<OwnerQuickActionsProps> = ({
           <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-indigo-400 shrink-0 transition-colors" />
         </button>
 
-        {/* Action 4: Ask TRINETRA Advisor */}
-        <button
-          type="button"
-          onClick={() => navigate('/owner/advisor')}
-          className="p-4 rounded-2xl bg-[#0B0E14] border border-amber-500/20 hover:border-amber-500/40 hover:bg-amber-500/[0.04] transition-all flex items-center justify-between gap-3 text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer min-h-[56px]"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <span className="text-sm font-bold text-white group-hover:text-amber-400 transition-colors block font-sans truncate">
-                TRINETRA Advisor
-              </span>
-              <span className="text-xs text-slate-400 block font-sans mt-0.5 truncate">
-                Ask questions about gym trends
-              </span>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-amber-400 shrink-0 transition-colors" />
-        </button>
       </div>
 
       {/* Secondary Operational Shortcuts */}

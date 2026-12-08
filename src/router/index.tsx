@@ -1,107 +1,56 @@
-import React, { Suspense, lazy } from 'react';
+import { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { PageLoader } from '../components/PageLoader';
-import { ProtectedRoute } from '../components/ProtectedRoute';
+import { LandingPage } from '../pages/LandingPage';
 
-import { AdminLayout } from '../layouts/AdminLayout';
-import { AuthLayout } from '../layouts/AuthLayout';
-import { PublicLayout } from '../layouts/PublicLayout';
-import { MemberLayout } from '../layouts/MemberLayout';
-
-// STRIVA v3 Premium Member Product Pages
-const V3DashboardPage = lazy(() => import('../v3/pages/V3DashboardPage').then(module => ({ default: module.V3DashboardPage })));
-const V3WorkoutPage = lazy(() => import('../v3/pages/V3WorkoutPage').then(module => ({ default: module.V3WorkoutPage })));
-const V3CoachPage = lazy(() => import('../v3/pages/V3CoachPage').then(module => ({ default: module.V3CoachPage })));
-const V3NutritionPage = lazy(() => import('../v3/pages/V3NutritionPage').then(module => ({ default: module.V3NutritionPage })));
-const V3ProgressPage = lazy(() => import('../v3/pages/V3ProgressPage').then(module => ({ default: module.V3ProgressPage })));
-const V3ProfilePage = lazy(() => import('../v3/pages/V3ProfilePage').then(module => ({ default: module.V3ProfilePage })));
-const V3NotFoundPage = lazy(() => import('../v3/pages/V3NotFoundPage').then(module => ({ default: module.V3NotFoundPage })));
-
-// Legacy & Auth Top-Level Routes
-const LandingPage = lazy(() => import('../pages/LandingPage').then(module => ({ default: module.LandingPage })));
-const AdminDashboard = lazy(() => import('../pages/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
-const AuthCallback = lazy(() => import('../pages/AuthCallback').then(module => ({ default: module.AuthCallback })));
+const StaffSessionLayout = lazy(() => import('../providers/StaffSessionLayout').then(module => ({ default: module.StaffSessionLayout })));
+const ProtectedRoute = lazy(() => import('../components/ProtectedRoute').then(module => ({ default: module.ProtectedRoute })));
 const Login = lazy(() => import('../components/Login').then(module => ({ default: module.Login })));
-
-// STRIVA V2 Gym Owner OS Pages
+const AuthCallback = lazy(() => import('../pages/AuthCallback').then(module => ({ default: module.AuthCallback })));
 const OwnerLayout = lazy(() => import('../features/owner/layout/OwnerLayout').then(module => ({ default: module.OwnerLayout })));
+const PlatformAdminPage = lazy(() => import('../features/platform/PlatformAdminPage').then(module => ({ default: module.PlatformAdminPage })));
 const OwnerDashboardPage = lazy(() => import('../features/owner/pages/OwnerDashboardPage').then(module => ({ default: module.OwnerDashboardPage })));
 const OwnerMembersPage = lazy(() => import('../features/owner/pages/OwnerMembersPage').then(module => ({ default: module.OwnerMembersPage })));
+const OwnerFeesPage = lazy(() => import('../features/owner/pages/OwnerFeesPage').then(module => ({ default: module.OwnerFeesPage })));
 const OwnerAttendancePage = lazy(() => import('../features/owner/pages/OwnerAttendancePage').then(module => ({ default: module.OwnerAttendancePage })));
 const OwnerTrainersPage = lazy(() => import('../features/owner/pages/OwnerTrainersPage').then(module => ({ default: module.OwnerTrainersPage })));
 const OwnerAnalyticsPage = lazy(() => import('../features/owner/pages/OwnerAnalyticsPage').then(module => ({ default: module.OwnerAnalyticsPage })));
-const OwnerAdvisorPage = lazy(() => import('../features/owner/pages/OwnerAdvisorPage').then(module => ({ default: module.OwnerAdvisorPage })));
+const AssignedMembersPage = lazy(() => import('../features/owner/pages/AssignedMembersPage').then(module => ({ default: module.AssignedMembersPage })));
 
-export const AppRouter: React.FC = () => {
+const previousWorkspacePaths = [
+  ['/admin/members', '/owner/members'],
+  ['/admin/attendance', '/owner/attendance'],
+  ['/admin/trainers', '/owner/trainers'],
+  ['/admin/analytics', '/owner/analytics'],
+] as const;
+
+export function AppRouter() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
-        <Route element={<PublicLayout />}>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/membership-required" element={<ProtectedRoute><Navigate to="/v3/dashboard" replace /></ProtectedRoute>} />
-          <Route path="/pricing" element={<ProtectedRoute><Navigate to="/v3/dashboard" replace /></ProtectedRoute>} />
-        </Route>
-
-        <Route element={<AuthLayout />}>
+        <Route path="/" element={<LandingPage />} />
+        <Route element={<StaffSessionLayout />}>
           <Route path="/login" element={<Login />} />
+          <Route path="/auth/callback" element={<AuthCallback />} />
+          <Route path="/platform" element={<ProtectedRoute><PlatformAdminPage /></ProtectedRoute>} />
+          <Route path="/owner" element={<ProtectedRoute><OwnerLayout /></ProtectedRoute>}>
+            <Route index element={<Navigate to="/owner/dashboard" replace />} />
+            <Route path="dashboard" element={<OwnerDashboardPage />} />
+            <Route path="members" element={<OwnerMembersPage />} />
+            <Route path="fees" element={<OwnerFeesPage />} />
+            <Route path="attendance" element={<OwnerAttendancePage />} />
+            <Route path="trainers" element={<OwnerTrainersPage />} />
+            <Route path="analytics" element={<OwnerAnalyticsPage />} />
+            <Route path="assigned" element={<AssignedMembersPage />} />
+            <Route path="*" element={<Navigate to="/owner" replace />} />
+          </Route>
         </Route>
-
-        {/* STRIVA V2 CANONICAL MEMBER PRODUCT ROUTES */}
-        <Route element={<ProtectedRoute><MemberLayout /></ProtectedRoute>}>
-          <Route path="/v3/dashboard" element={<V3DashboardPage />} />
-          <Route path="/v3/coach" element={<V3CoachPage />} />
-          <Route path="/v3/workout" element={<V3WorkoutPage />} />
-          <Route path="/v3/nutrition" element={<V3NutritionPage />} />
-          <Route path="/v3/progress" element={<V3ProgressPage />} />
-          <Route path="/v3/profile" element={<V3ProfilePage />} />
-          <Route path="/past-payments" element={<Navigate to="/v3/profile" replace />} />
-          <Route path="/v3/billing" element={<Navigate to="/v3/profile" replace />} />
-          <Route path="/v3/*" element={<V3NotFoundPage />} />
-        </Route>
-
-        <Route path="/checkout/*" element={<ProtectedRoute><Navigate to="/v3/profile" replace /></ProtectedRoute>} />
-        <Route path="/settings" element={<ProtectedRoute><Navigate to="/v3/profile" replace /></ProtectedRoute>} />
-
-        {/* STRIVA V2 CANONICAL GYM OWNER OS ROUTES */}
-        <Route path="/owner" element={<ProtectedRoute><OwnerLayout /></ProtectedRoute>}>
-          <Route index element={<Navigate to="/owner/dashboard" replace />} />
-          <Route path="dashboard" element={<OwnerDashboardPage />} />
-          <Route path="advisor" element={<OwnerAdvisorPage />} />
-          <Route path="members" element={<OwnerMembersPage />} />
-          <Route path="attendance" element={<OwnerAttendancePage />} />
-          <Route path="trainers" element={<OwnerTrainersPage />} />
-          <Route path="analytics" element={<OwnerAnalyticsPage />} />
-          <Route path="billing/*" element={<Navigate to="/owner/dashboard" replace />} />
-          <Route path="*" element={<Navigate to="/owner/dashboard" replace />} />
-        </Route>
-
-        {/* Legacy owner route redirects to canonical /owner/* */}
-        <Route path="/v3/advisor" element={<Navigate to="/owner/advisor" replace />} />
-        <Route path="/admin/advisor" element={<Navigate to="/owner/advisor" replace />} />
-        <Route path="/v3/members" element={<Navigate to="/owner/members" replace />} />
-        <Route path="/admin/members" element={<Navigate to="/owner/members" replace />} />
-        <Route path="/v3/attendance" element={<Navigate to="/owner/attendance" replace />} />
-        <Route path="/admin/attendance" element={<Navigate to="/owner/attendance" replace />} />
-        <Route path="/v3/trainers" element={<Navigate to="/owner/trainers" replace />} />
-        <Route path="/admin/trainers" element={<Navigate to="/owner/trainers" replace />} />
-        <Route path="/v3/analytics" element={<Navigate to="/owner/analytics" replace />} />
-        <Route path="/admin/analytics" element={<Navigate to="/owner/analytics" replace />} />
-        <Route path="/v3/owner/billing" element={<Navigate to="/owner/dashboard" replace />} />
-        <Route path="/admin/billing" element={<Navigate to="/owner/dashboard" replace />} />
-
-        <Route path="/admin/*" element={
-          <ProtectedRoute>
-            <OwnerLayout />
-          </ProtectedRoute>
-        }>
-          <Route path="*" element={<OwnerDashboardPage />} />
-        </Route>
-
-        {/* Default Route Pointer to Canonical Home */}
-        <Route path="/dashboard" element={<Navigate to="/v3/dashboard" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {previousWorkspacePaths.map(([path, destination]) => (
+          <Route key={path} path={path} element={<Navigate to={destination} replace />} />
+        ))}
+        <Route path="/admin/*" element={<Navigate to="/owner" replace />} />
+        <Route path="*" element={<Navigate to="/owner" replace />} />
       </Routes>
     </Suspense>
   );
-};
+}

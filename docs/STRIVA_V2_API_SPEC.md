@@ -1,197 +1,131 @@
-# STRIVA V2 — REST API SPECIFICATION
+# STRIVA V2 staff API
 
-## Current submission contract
+## Identity and tenant authorization
 
-Authenticated consumers can use the fitness and TRINETRA APIs without a subscription, regardless of retained billing configuration. The consumer AI allowance still uses the Phase 16B quota RPC.
+Staff sign in with email and password. Password reset links use `/auth/callback?flow=recovery`.
 
-Razorpay mandate setup returns `410 BILLING_RETIRED` at the checkout service and provider boundaries. Existing payment history and provider references are retained.
+Staff endpoints under `/api/v1` require a bearer token verified with Supabase Auth. The server resolves the organization from active staff membership or direct ownership. Trusted platform administrators can request a gym that the server verifies exists. A tenant selector is checked against server-side authorization, and conflicting selectors produce `403`.
 
-The application returns 410 with code BILLING_RETIRED for the consumer billing endpoints, organization billing endpoints, and the legacy financial and mixed executive analytics routes. Only attendance, workout, and nutrition report types remain available through the legacy report exporter. Pricing, checkout, and old billing pages redirect to supported pages. The billing sections below document retained historical behavior and are not part of the current application contract. The unapplied signup migration is required to stop historical subscription provisioning at the database layer.
-
-## 1. GLOBAL API STANDARDS
-
-- **Base Endpoint URL**: `/api/v1`
-- **Format**: JSON (`Content-Type: application/json`)
-- **Authentication**: `Authorization: Bearer <Supabase_JWT_Token>`
-- **Error Format**: All non-2xx responses return a standardized `AppError` JSON body:
-  ```json
-  {
-    "status": "error",
-    "statusCode": 401,
-    "message": "Invalid or expired token",
-    "correlationId": "req_123456789"
-  }
-  ```
-
----
-
-## 2. DOMAIN ENDPOINTS INVENTORY
-
-### 2.1 Identity & Profile (`/api/v1/identity`)
-- `GET /profile`: Fetch authenticated user profile details.
-- `PUT /profile`: Update profile attributes (fitness level, primary goal).
-- `GET /goals`: Fetch current active targets (weight, calories, macros).
-- `PUT /goals`: Update active targets.
-
-### 2.2 Multi-Tenant Gym Organizations (`/api/v1/organizations`)
-- `GET /`: List gym organizations owned by or assigned to authenticated user.
-- `POST /`: Create new gym organization (Gym Owner tier required).
-- `GET /:id`: Fetch detailed organization profile.
-- `GET /:id/members`: List organization members (Gym Manager role required).
-
-### 2.3 Member Directory & Management (`/api/v1/members`)
-- `GET /`: Search and list gym members with pagination & filtering.
-- `GET /:id`: Fetch member progressive disclosure detail drawer data.
-- `PATCH /:id/status`: Update member membership status (Active, Paused, Expired).
-
-### 2.4 Workout Engine (`/api/v1/workouts`)
-- `GET /plans`: List member routine plans.
-- `POST /plans`: Create new workout routine plan.
-- `POST /sessions/start`: Start an active workout session.
-- `POST /sets`: Record completed set (weight, reps, rpe).
-- `POST /sessions/:id/complete`: Complete workout session & generate volume summary.
-- `GET /sessions/current`: Fetch active in-progress workout session.
-
-### 2.5 Nutrition & Hydration (`/api/v1/nutrition`)
-- `GET /daily`: Fetch today's calorie, macro, and hydration totals.
-- `POST /meals`: Log a meal with calories and macros.
-- `POST /water`: Log water intake (`{ "amountMl": 250 }`).
-
-### 2.6 Progress Analytics (`/api/v1/progress`)
-- `GET /summary`: Fetch health score, streak, 1RM progression, and weight delta.
-- `POST /snapshots`: Log body composition measurement snapshot.
-- `GET /benchmarks`: Fetch 1RM strength curves for major compound lifts.
-
-### 2.7 TRINETRA AI Engine (`/api/v1/coach`)
-- `POST /chat`: Send user prompt to TRINETRA.
-  - Request: `{ "message": "What should I do today?", "conversationId": "optional-uuid" }`
-  - Response: `{ "reply": "...", "conversationId": "uuid", "toolExecuted": "get_today_workout" }`
-- `GET /history`: Fetch TRINETRA conversation message timeline.
-
-### 2.8 Gym Operations & Attendance (`/api/v1/attendance`)
-- `GET /live`: Fetch real-time gym occupancy and total check-ins today.
-- `POST /checkin`: Record member QR code or turnstile check-in.
-
-### 2.9 Consumer Billing and Subscriptions (`/api/v1/billing`)
-
-- `GET /status` and `GET /invoices` require a Supabase bearer token and read only the caller's data. Status includes `hasAccess`, `hasVerifiedPaidAccess`, and the recorded trial and coverage dates. An unavailable database read returns an explicit server error.
-- `POST /razorpay/checkout` accepts `{"interval":"monthly"}` or `{"interval":"yearly"}`. The server selects the plan, checks Razorpay pricing and returns `checkoutId`, `subscriptionId`, the public Checkout key, and the amount and currency. Monthly is 79,900 paise and annual is 699,900 paise, both INR. An existing active or unresolved subscription can return HTTP 409. `POST /checkout` returns HTTP 410.
-- `POST /razorpay/verify` accepts `checkout_id`, `razorpay_payment_id`, `razorpay_subscription_id`, and `razorpay_signature`. A successful response confirms verified payment evidence. The ownership check can return HTTP 404. An unconfirmed or conflicting provider payment returns HTTP 409. The callback cannot select the paid interval or coverage dates.
-- `DELETE /subscription` requests cancellation at the end of the current provider cycle for the caller's bound subscription. Scheduled cancellation retains verified access through the paid period. Confirmed provider cancellation caps access at the earlier of the verified period end and the provider termination timestamp. The invoice retains its original dates.
-- `POST /webhook/razorpay` requires `X-Razorpay-Signature` over the original JSON bytes and `X-Razorpay-Event-Id`. The configured Razorpay account must match the signed payload. Required subscription and invoice writes commit with the event outcome. A provider subscription state or cancellation timestamp that has not caught up returns HTTP 503 and remains retryable. A confirmed later transition can supersede an older event with `processed: false` and `reason: SUPERSEDED`.
-- Verified reversal deliveries return `processed: true` with a reason of `REFUND_STATUS_RECORDED`, `PARTIAL_REFUND_VERIFIED`, `FULL_REFUND_VERIFIED`, `DISPUTE_REVIEW_OPEN`, `DISPUTE_WON`, or `DISPUTE_LOST`. Unresolved evidence returns `processed: false` and `reason: RECONCILIATION_REQUIRED` after the review record commits. An older verified dispute outcome superseded by a committed outcome returns `processed: false` and `reason: SUPERSEDED`. A repeated delivery of a completed event returns `DUPLICATE`. A reused delivery ID with a different digest returns HTTP 409. Full refunds and verified dispute losses cap coverage for the affected invoice. A newer signed and provider-confirmed win clears that dispute’s cutoff. Any independent refund or other lost dispute continues to apply. Invoice history retains the original amounts and dates.
-- `GET /admin/reversal-reviews?offset=0&limit=50` lists unresolved evidence, open disputes, and unacknowledged losses. It requires Platform Super Admin authorization. `limit` accepts 1–100. The response includes the signed event metadata, digest, provider verification evidence, review reason, and any operator decisions for each item.
-- `POST /admin/reversal-reviews/decision` requires Platform Super Admin authorization. It accepts `eventId`, `action` (`recheck` or `dismiss`), and a nonempty `reason` of up to 1,000 characters. `recheck` fetches fresh provider evidence and applies the same financial rules, including for previously dismissed evidence. `dismiss` closes an evidence review or acknowledges a verified loss. Acknowledgment leaves the verified coverage cutoff in effect. For closed or withdrawn disputes, dismissal requires a verified final outcome. The server records the authenticated operator and decision time.
-
----
-
-## 3. Authorization for administrative and organization routes
-
-All protected routes validate the Supabase bearer token. Administrative access comes from server-managed `app_metadata.role` for platform administrators, or active membership or recorded ownership in the selected organization. Tenant routes accept an organization ID through the route, `x-organization-id` header, or `organization_id` query or body field where applicable. All supplied selectors must agree. Unavailable or unauthorized organization selections return HTTP 403. An invalid bearer token returns HTTP 401.
-
-| Endpoints | Authorization |
-| --- | --- |
-| `POST /api/v1/admin/workouts/programs` and `POST /api/v1/admin/workouts/programs/:programId/versions/:versionId/publish` | Platform Super Admin. The shared catalog has platform-wide scope. |
-| `POST /api/v1/admin/exercises`, `PUT /api/v1/admin/exercises/:id` and `DELETE /api/v1/admin/exercises/:id` | Platform Super Admin. Exercise edits use the existing update route. |
-| `POST /api/v1/admin/assign-plan` | Platform Super Admin. The legacy assignment uses a platform-wide user key. |
-| `GET /api/v1/billing/admin/metrics` | Platform Super Admin. Returns platform subscription aggregates. |
-| `GET /api/v1/organizations/current/billing/financials`, `GET /api/v1/billing/organization/financials` and `GET /api/v1/analytics/financials` | Owner of the selected organization or Platform Super Admin with a verified organization selection. The organization aliases expose the same scoped financial summary. |
-| `/api/v1/organizations/current/advisor/*` | Owner or active gym manager of the selected organization, or Platform Super Admin with a verified organization selection. Advisor conversations and messages are scoped to the caller and organization. |
-
-Member workout plan changes accept `title`, `description`, `schedule`, and `is_active` on the existing personal routes. The server binds the plan to the caller, rejects a supplied organization assignment, and checks ownership of any plan referenced when starting a session.
-
-## 4. PROHIBITION OF FRONTEND MOCK FALLBACKS
-
-**STRICT RULE**: Frontend API clients (`httpClient.ts`, `useStrivaApi.ts`) must **NEVER** catch network or HTTP errors and silently return fake JSON data in production. All API failures must propagate clean error notifications to the UI.
-
-## 5. Phase 16A consumer product mode
-
-The server configuration `STRIVA_PRODUCT_MODE` accepts `mvp_free` (default) or `subscription` (retained billing behavior for future reviewed reactivation). Unknown values fail configuration validation. Request headers, bodies, query strings and user-editable Auth metadata cannot select the mode.
-
-In `mvp_free`, a verified Supabase identity receives the `MVP_FREE` entitlement for consumer fitness features. Access does not read or write subscription records, extend trials, reconcile payments or grant an administrative/organization role. Missing, expired, canceled and historically paid subscriptions produce the same free entitlement. Authentication, ownership, tenant selection, RBAC, Zod validation and rate limits remain enforced.
-
-`GET /api/v1/billing/status` is an authenticated compatibility read. Core fitness routes do not request this endpoint or construct a subscription repository in free mode. The status response is:
+`GET /api/v1/identity/workspace` returns the verified workspace:
 
 ```json
 {
   "success": true,
   "data": {
-    "productMode": "mvp_free",
-    "consumerBillingEnabled": false,
-    "state": "MVP_FREE",
-    "hasAccess": true,
-    "hasVerifiedPaidAccess": false,
-    "entitlement": {
-      "state": "MVP_FREE",
-      "hasAccess": true,
-      "tier": "free",
-      "reason": "AUTHENTICATED_MVP_ACCESS"
-    },
-    "subscription": null,
-    "limits": { "ai_queries_daily": 100, "ai_plans_monthly": 10, "pt_assignment": false, "history_days": null },
-    "daysRemaining": 0,
-    "trialEndsAt": null,
-    "currentPeriodEnd": null,
-    "tier": "free",
-    "status": "mvp_free",
-    "cancelAtPeriodEnd": false
+    "userId": "<verified Auth user ID>",
+    "role": "Trainer",
+    "organizationId": "<verified organization ID>",
+    "gyms": [
+      { "id": "<verified organization ID>", "name": "West Gym", "role": "Trainer" }
+    ]
   }
 }
 ```
 
-`subscription: null` and `hasVerifiedPaidAccess: false` describe the free access decision; they do not assert the absence of historical records. Historical invoice reads at `GET /api/v1/billing/invoices`, protected platform billing metrics and reversal review tools remain available under their existing authorization.
+The supported roles are `Organization Owner`, `Trainer`, and `Platform Super Admin`. A platform administrator without a selected gym may receive a null organization ID. Missing or invalid authentication returns `401`. A user without qualifying staff access receives `403`.
 
-The following consumer mutations return HTTP 410 with `error.code: CONSUMER_BILLING_DISABLED` before provider or database side effects:
+The workspace lists gym choices based on direct ownership and active owner or trainer membership. Staff can pass `organization_id` to select a gym and receive their role in that gym. After verification, the app sends the selected gym in `X-Organization-ID` on requests for the current workspace, including roster, attendance, fees, plans, analytics, and notifications. The server rechecks the selection and role on each request. An unassigned, suspended, or conflicting selection returns `403`.
 
-- `POST /api/v1/billing/checkout`
-- `POST /api/v1/billing/razorpay/checkout`
-- `POST /api/v1/billing/razorpay/verify`
-- `DELETE /api/v1/billing/subscription`
-- `POST /api/v1/billing/webhook/razorpay` (including previously signed consumer callbacks)
-- `POST /api/v1/billing/webhook` (legacy unsigned endpoint)
+## Gym operations
 
-Purchase and cancellation requests still require bearer authentication. Consumer reconciliation application is disabled at the operator command and service boundaries. Organization billing has separate tenant and role checks.
+| Route family | Scope |
+| --- | --- |
+| `/organizations`, `/organizations/current`, and explicit organization paths | Verified owners and scoped platform administrators. Includes member and staff records, branding, and location reads. |
+| `POST /organizations/invitations/accept` | Verified signed-in invitee. Only owner and trainer invitations can grant staff access. |
+| `/organizations/current/notifications` | Verified owners and scoped platform administrators. |
+| `GET /trainers/:trainerUserId` | Verified owners and scoped platform administrators, or the signed-in trainer reading their own roster. |
+| `GET /trainers`, `POST /trainers/assignments`, `DELETE /trainers/assignments/:assignmentId` | Verified owners and scoped platform administrators. |
+| `/attendance` and attendance aliases under `/analytics` | Verified owners and scoped platform administrators. Check-ins reject members and supplied locations outside the verified gym. |
+| `/analytics` operational views | Verified owners and scoped platform administrators. Owner metrics page through tenant-scoped inputs so counts include rows beyond a single Data API page. Retained reports cover attendance, workouts, and nutrition. |
 
-Free-mode chat uses the Phase 16B PostgreSQL allowance documented below, plus per-process minute and failure protection. The compatibility status limit `ai_plans_monthly` describes a legacy setting. Chat has no separate atomic monthly plan counter. Free access places no subscription-based time restriction on fitness history (`history_days: null`).
+`GET /health` and `GET /api/v1/health` are health checks. Existing authorized admin exercise and workout catalog routes remain.
 
-Retired pricing and membership URLs redirect signed-in users to `/v3/dashboard`. Old consumer billing and checkout returns redirect to authenticated `/past-payments`. That screen reads only `GET /api/v1/billing/invoices`, which scopes history to the verified account using its bearer token and user ID. There is no consumer invoice lookup by ID or write endpoint.
+### Member directory
 
-## 6. Phase 16B persisted fitness contracts
+`GET /api/v1/organizations/current/members` and the verified explicit-organization equivalent accept `page` (1–10,000), `limit` (1–100), `search` (literal name or email substring), `status`, and `role`. The response keeps the existing `data` array and `pagination` object. The database calculates the filtered total even when the requested page has no items. During migration rollout, a compatibility read rejects truncated results with retryable `503 GYM_DIRECTORY_UPGRADE_REQUIRED`.
 
-Phase 16B preserves `mvp_free` access. The additive `backend/supabase/migrations/phase_16b_core_mvp.sql` is a review artifact; it must not be applied to a shared project without separate authorization. Feature routes continue to require verified authentication and enforce the caller's UUID. Existing user IDs, trials, billing records and migration files are preserved.
+### Member onboarding
 
-### Workouts
+The member directory returns the canonical gym membership `id`, a nullable legacy `userId`, and optional `phone` and `renewalDate`. Search covers name, email, and phone. Owners and scoped platform admins manage roster records through the verified gym paths below. Substitute `/organizations/:id` for `/organizations/current` when explicitly selecting a gym.
 
-- `GET /api/v1/workouts/exercises` returns up to 500 actual exercise-library IDs/names for plan selection.
-- `POST /api/v1/workouts/plans` and `PATCH /api/v1/workouts/plans/:id` accept a canonical `schedule.exercises` array of `{ exercise_id: UUID, target_sets: 1..20, target_reps: 1..100 }`. An array has 1..50 unique exercises. Titles are trimmed and limited to 255 characters. An old plan without this schedule is retained but cannot be started as an executable plan.
-- `POST /api/v1/workouts/sessions/start` accepts `{ planId?: UUID, title?: string }`. A supplied plan must belong to the caller; actual library names and prescribed sets/reps are stored in the new `exercise_snapshot` column. Later plan edits do not change this snapshot. The existing unique active-session index arbitrates concurrent starts; an existing session can be resumed.
-- `GET /api/v1/workouts/today` and `GET /api/v1/workouts/sessions/:id` include persisted sets for the active/selected session. Cross-user detail access is denied before set retrieval.
-- `POST /api/v1/workouts/sets` accepts `{ sessionId, exercise_id?, set_number?, reps, weight_kg, rpe? }`. The actual executable UI always supplies the library ID and stable set number. `log_consumer_workout_set` locks the owned session, rejects closed sessions, rejects exercises/slots outside the session snapshot, and makes an identical retry idempotent. A retry with conflicting values returns HTTP 409.
-- `POST /api/v1/workouts/sessions/:id/complete` checks every prescribed slot under the same session lock before committing completion. Missing slots return HTTP 409. Repeating an already completed request returns its saved state. Resume no longer resets the original start timestamp.
-- `GET /api/v1/workouts/history?limit=20&offset=0` returns owned session rows, ordered by creation time and ID. Limit is 1..100; offset is 0..1,000,000. The UI loads older pages and can reopen a completed session via `/v3/workout?session=<id>`.
+| Method and path under `/api/v1` | Behavior |
+| --- | --- |
+| `POST /organizations/current/members` | Creates a member and returns `201`. Send `name`, with optional `email`, `phone`, `status`, and `renewalDate`. |
+| `PATCH /organizations/current/members/:memberId` | Updates the supplied fields of a member in the verified gym. Explicit `null` clears email, phone, or renewal date. |
+| `POST /organizations/current/members/import/preview` | Accepts a UTF-8 `text/csv` body and returns row status and counts. The template fields are `name,email,phone,status,renewal_date`. The limit is 2,000 records and 1 MiB. |
+| `POST /organizations/current/members/import/confirm` | Revalidates the CSV and creates eligible rows. Repeating the same file returns the recorded outcome for that gym. |
 
-Older ad hoc sessions remain readable without invented exercise names or restored fake set state. Their existing set records are retained. New plan execution uses the canonical saved snapshot.
+New members default to active. Membership status accepts `active` or `inactive`; renewal dates use `YYYY-MM-DD`. Matching name and contact within a gym produces `409` on a manual create or contact change. CSV import also flags a name-only match for review. Invalid data returns `400`, out-of-scope member IDs return `404` on edits, and oversized uploads return `413 CSV_TOO_LARGE`.
 
-### Conversations and AI cost protection
+`POST /attendance/checkin` and `GET /attendance/history` accept `memberId` or the legacy `userId`. `POST /trainers/assignments` accepts `trainerUserId` with either `memberId` or the legacy `memberUserId`. Trainer and attendance responses include the canonical member ID where available. Owner attendance analytics count accountless and linked members.
 
-Conversation creation, scoped history reads, user writes and assistant writes must succeed. JSON chat returns an explicit error on failure. Streaming tokens may arrive while generation is in progress, but `event: done` is sent only after the assistant row is saved; a persistence failure sends `event: error` without a success event. Persisted history includes message IDs and creation timestamps. The selected conversation is retained in `/v3/coach?conversation=<id>` for refresh restoration.
+### Gym record exports
 
-The Phase 16A in-memory daily counter is superseded by `consume_consumer_ai_quota(user_id)`. This server-only RPC atomically reserves one of 100 consumer AI requests in a 24-hour window starting with the first accepted request after the previous window expires. A PostgreSQL upsert enforces the counter across backend instances. The database chooses the limit and window. Only the service role can invoke the function, and browser roles have no access to the quota table. Database failure denies the request with a retryable allowance error. Exhaustion returns HTTP 429 or an SSE error containing the reset time. Failed provider attempts are not refunded automatically. Per-process minute and failure protections still apply. The organization advisor has its own rate-limit path.
+`GET /api/v1/organizations/current/exports/:dataset` downloads a UTF-8 CSV for verified owners and scoped platform administrators. The verified explicit-organization route provides the same capability. Each export includes the gym’s own records.
 
-Usage accounting retains provider-reported token counts, model, latency and tools. A usage-record failure does not produce a successful consumer response. Tool audit writes use the server client; a failed audit write stops generation with HTTP 503 (or an SSE error). The underlying tool may already have finished, so the error advises checking history before retrying. A provider fixture used in tests is confined to test code and is not a production fallback.
+| Dataset | Contents |
+| --- | --- |
+| `members` | Member IDs, contact details, status, and renewal dates. |
+| `attendance` | Visit times, status, member IDs, and gym location for check-ins in the selected period. |
+| `trainer-assignments` | Current assignments for active trainers and their member IDs. |
+| `fees` | Fee ledger entries recorded in the selected period, including paise amounts, corrections, and the recording actor. |
 
-### Meals, water and profile targets
+Attendance and fee exports require `from` and `to` dates in `YYYY-MM-DD`, covering up to 90 inclusive India calendar days. The export returns `413 GYM_EXPORT_LIMIT` if it exceeds 20,000 rows. CSV text that would be interpreted as a spreadsheet formula is escaped, and download responses use `Cache-Control: private, no-store`.
 
-`GET /api/v1/nutrition/daily?date=YYYY-MM-DD&timezone=Asia%2FKolkata` and `GET /api/v1/nutrition/water` use the requested IANA calendar day. Default timezone is UTC; an omitted date means today in that zone. Timestamp filtering is inclusive at the day's start and exclusive at the next day's start, including 23/25-hour DST days. Impossible dates, invalid zones and skipped civil dates are rejected. Browser tracking requests provide the browser's date/zone.
+### Manual member fees
 
-Daily summaries return `hydrationAvailable`, `hydrationError` and `totalWaterMl: number | null`. An empty successful query means zero; unavailable telemetry means null and an explicit warning. A water-only failure does not erase valid meal totals. `POST /nutrition/water` accepts a bounded integer `amount_ml` and optional date/timezone; a backdated entry is recorded at the requested local day's start, while today's entry retains the actual timestamp.
+Verified gym owners and scoped platform administrators can record membership dues and log money the member has already paid to the gym. The API uses integer INR paise. Its gym and actor values come from the verified server request.
 
-Meal create/edit uses persisted `date`, food name, calories and macros. `GET /api/v1/nutrition/history` returns the latest 200 owned meals. The UI supports date selection and editing. A persistent diet-plan builder is not available.
+| Method and path under `/api/v1/organizations/current` | Behavior |
+| --- | --- |
+| `GET /fees` | Returns outstanding and overdue amounts, active memberships renewing in the next 30 days, and a page of member balances. Accepts `page` and optional member-name `search`. |
+| `GET /members/:memberId/fees` | Returns member totals, dues, and payment and correction history. Accepts independent `duePage` and `historyPage` parameters. |
+| `POST /members/:memberId/fees` | Appends a fee entry and returns its ID. Each action requires a UUID `requestKey` for idempotent retry. |
 
-`PATCH /api/v1/identity/profile/fitness` additionally accepts nullable `calorie_target_kcal`, `protein_target_g`, `carbs_target_g`, `fat_target_g`, `water_target_ml`, `age_years`, `training_frequency` and `secondary_goal`, with server validation. These are explicit user targets, not a medical estimate. Daily `targetProgress` is the rounded average of each configured calorie/macro target's completion fraction, capped at 100%; no targets yields null. Missing targets do not get fixed default scores or progress bars.
+The same routes support the verified explicit-organization path. The request body also requires `kind` and these action fields.
 
-`GET /api/v1/identity/me` reads persisted profile, fitness and preferences. Only missing rows trigger the server-only `ensure_consumer_profile` repair RPC. Repair uses the existing Auth UUID and inserts missing personal rows with `ON CONFLICT DO NOTHING`; existing fields are not overwritten. Query failures propagate instead of appearing as a blank profile. Notification/unit preferences are stored; workout entry currently uses kilograms and notification delivery still requires configured infrastructure.
+| Action | Fields |
+| --- | --- |
+| `due` | `label`, `amountMinor`, `dueOn` |
+| `payment` | `dueId`, `amountMinor`, `receivedOn`, `method`, optional `reference` |
+| `correction` | `targetId` for the current payment or correction, replacement `amountMinor`, `receivedOn`, `method`, optional `reference`, and `reason` |
+| `void` | `targetId` for an unpaid due or current payment, and `reason` |
 
-### Progress
+Payment methods are `cash`, `upi`, and `bank_transfer`. Dates use `YYYY-MM-DD`. The India calendar determines overdue dates and the latest permitted payment date. Partial payments reduce the outstanding balance. Corrections and voids append to history with the actor and timestamp. Exact request retries return their original ID. Requests that reuse a key with changed details, exceed the balance, or target a superseded entry return `409 GYM_FEE_CONFLICT`.
 
-`GET /api/v1/progress/statistics?timezone=<IANA zone>` derives lifetime volume, completed workout count, elapsed time, day-based streaks and `weekly_series` from persisted completed sessions and their completed sets. Lifetime reads paginate source rows in batches of 500. Volume is `sum(reps * weight_kg)`; skipped sets and unfinished sessions are excluded. Multiple workouts on the same local date count as one streak day. Elapsed time includes pauses. Seven calendar-day entries contain `{ date, volume_kg, workout_count }`; a day with no completed source records has a genuine zero. Query failure returns an error, rather than fabricated progress. The weekly chart and accessible table use that same series.
+### Staff-authored member plans
+
+Gym owners can view and edit plans for members of their gym. Trainers can view and edit plans only for their actively assigned, active members. Plans use the gym membership UUID, including for members without a login. Each member can have a current workout plan and a current diet plan.
+
+| Method and path under `/api/v1/organizations/current` | Behavior |
+| --- | --- |
+| `GET /members/:memberId/plans` | Returns the current plans as an array in `data`. A member with no plans has an empty array. |
+| `PUT /members/:memberId/plans/:kind` | Creates or updates the current workout or diet plan and returns it in `data`. |
+
+A save requires title (1–100 characters), instructions (1–6,000 characters), and `expectedRevision`. Use 0 to create a plan and the last returned revision to edit it. Each saved plan includes kind, title, instructions, revision, and updatedAt. An identical retry by the same staff member can recover the current saved response. A conflicting revision returns `409 MEMBER_PLAN_CONFLICT`. A nonexistent or inaccessible member returns 404. The server resolves the gym and staff identity, and the database records the actor and revision in the gym audit log.
+
+### Gym plan ledger
+
+- `GET /api/v1/organizations/current/plan` and `GET /api/v1/organizations/:id/plan` return the current calendar-month plan for an authorized owner or scoped platform administrator. A gym with no current assignment receives `data: null`. Dates follow the India calendar, and `endsOn` is exclusive. Prices are integers in paise.
+- `POST /api/v1/organizations/:id/plan-periods` records a plan month for a verified gym. Only a platform super administrator may call it. The body takes `plan` (`starter`, `growth` or `pro`), `version`, `startsOn` (the first day of a month, `YYYY-MM-01`), and `requestKey` (UUID). Submitting the same key and terms again succeeds without another record. A different assignment for the same month, or reusing the key with different terms, returns `409 GYM_PLAN_MONTH_CONFLICT`.
+- A recorded month is an operator assignment. Checkout and recurring payment collection remain retired. The plan’s price and limits describe its commercial terms. Existing membership operations retain their current access rules until plan enforcement is implemented.
+
+## Platform gym administration
+
+Only a verified Platform Super Admin can use these routes. They do not require a selected gym.
+
+| Method and path under `/api/v1/platform` | Behavior |
+| --- | --- |
+| `GET /gyms` | Returns 20 gyms per page in `items`, with `total` and `page`. Supports `page` (1–10,000) and literal `search` by gym name or slug. |
+| `POST /gyms` | Creates a gym, its first location, and the initial owner in one transaction. Takes `name`, `slug`, `locationName`, and `ownerId`. Returns `201` with the new ID, or `200` for an exact retry by the same operator. |
+| `PUT /gyms/:gymId/owner` | Assigns the first owner of an existing unowned gym. Takes `ownerId`. An identical assignment can be retried. |
+
+`ownerId` is the UUID of an active Supabase Auth account with confirmed email. A gym slug contains 3–80 lowercase letters, digits, and single hyphens. Names and primary location labels contain 1–100 characters. An ineligible owner or unknown gym returns `404`. A duplicate slug, an existing different owner, or an incompatible membership returns `409 PLATFORM_GYM_CONFLICT`. Provisioning and owner assignment record the operator in the organization audit log.
+
+## Retired routes
+
+- `410 AI_RETIRED` for AI, coach, intelligence, and current-organization advisor routes.
+- `410 CONSUMER_APP_RETIRED` for consumer profile/identity, exercise, workout, nutrition, progress, and integration routes. The legacy inbound wearable webhook continues to return `410 WEARABLE_WEBHOOK_DISABLED`.
+- `410 BILLING_RETIRED` for consumer and organization billing, payment webhooks, and standalone financial analytics endpoints. Retired report types on the shared report endpoint return the same code after staff authorization.
+
+The retired route prefixes reject before authentication or storage access. The shared report endpoint first authenticates the caller because it also serves active operational reports.

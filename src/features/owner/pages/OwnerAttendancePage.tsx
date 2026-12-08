@@ -28,8 +28,6 @@ export const OwnerAttendancePage: React.FC = () => {
         organizationName={overview?.organization?.name || 'Facility'}
         primaryLocationName={primaryLocation}
         totalLocations={overview?.locations?.length}
-        status={overview?.organization?.status}
-        currentOrgId={overview?.organization?.id}
       />
 
       {/* 2. Canonical Owner Navigation */}

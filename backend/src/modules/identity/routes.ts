@@ -1,47 +1,17 @@
 import { Router } from 'express';
-import { IdentityController } from './controllers/IdentityController';
-import { IdentityService } from './services/IdentityService';
-import { IdentityRepository } from './repositories/IdentityRepository';
-import { supabaseAdmin } from '@database/supabase';
 import { requireAuth } from '@middleware/auth';
+import { getRole, requireRoles, STAFF_WORKSPACE_ROLES } from '@middleware/rbac.middleware';
+import { resolveTenant } from '@middleware/tenant.middleware';
 
-const router = Router();
+export const identityRouter = Router();
 
-// Dependency Injection wiring
-const repository = new IdentityRepository(supabaseAdmin);
-const service = new IdentityService(repository);
-const controller = new IdentityController(service);
-
-// Routes
-router.get('/profile', requireAuth, controller.getProfile);
-router.patch('/profile', requireAuth, controller.updateProfile);
-
-router.get('/profile/fitness', requireAuth, controller.getFitnessProfile);
-router.patch('/profile/fitness', requireAuth, controller.updateFitnessProfile);
-
-router.get('/profile/preferences', requireAuth, controller.getPreferences);
-router.patch('/profile/preferences', requireAuth, controller.updatePreferences);
-
-router.get('/profile/settings', requireAuth, controller.getSettings);
-router.patch('/profile/settings', requireAuth, controller.updateSettings);
-
-// Demo user reset endpoint
-router.post('/demo/reset', requireAuth, controller.resetDemoData);
-
-// /me returns a composite of all user data in a single call
-router.get('/me', requireAuth, async (req, res, next) => {
-  try {
-    const userId = (req as any).user.id;
-    const result = await service.getAccount(userId);
-    if (result.isFailure()) throw result.error;
-
-    return res.status(200).json({
-      success: true,
-      data: result.value,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-export const identityRouter = router;
+identityRouter.get('/workspace', requireAuth, resolveTenant({ allowPlatformScope: true, preferTenant: true, includeGymChoices: true }),
+  requireRoles(STAFF_WORKSPACE_ROLES), (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ success: true, data: {
+      userId: req.user.id,
+      role: getRole(req),
+      organizationId: req.organizationContext?.organizationId ?? null,
+      gyms: (req.workspaceGyms ?? []).map(gym => ({ id: gym.organizationId, name: gym.name, role: gym.roleKey })),
+    } });
+  });

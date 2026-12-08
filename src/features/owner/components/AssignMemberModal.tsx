@@ -26,7 +26,7 @@ export const AssignMemberModal: React.FC<AssignMemberModalProps> = ({
   // Search members from canonical organization API (status: active or trial)
   const { data: memberData, isLoading: isSearching } = useQuery({
     queryKey: ['owner', 'members', 'search-assign', searchTerm],
-    queryFn: () => organizationApi.getCurrentMembers({ search: searchTerm, limit: 8, status: 'all' }),
+    queryFn: () => organizationApi.getCurrentMembers({ search: searchTerm, limit: 8, status: 'all', role: 'Member' }),
     enabled: isOpen && searchTerm.trim().length >= 2,
     staleTime: 30 * 1000,
   });
@@ -44,7 +44,7 @@ export const AssignMemberModal: React.FC<AssignMemberModalProps> = ({
     try {
       await assignMutation.mutateAsync({
         trainerUserId,
-        memberUserId: selectedMember.userId,
+        memberId: selectedMember.id,
       });
 
       if (onAssignSuccess) onAssignSuccess();

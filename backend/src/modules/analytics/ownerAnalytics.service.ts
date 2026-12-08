@@ -1,5 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { supabase as defaultSupabase } from '@database/supabase';
+import { supabaseAdmin } from '@database/supabase';
 import { DatabaseError, ValidationError } from '@errors/AppError';
 import {
   TimeWindow,
@@ -16,7 +16,48 @@ import {
 } from './ownerAnalytics.types';
 
 export class OwnerAnalyticsService {
-  constructor(private readonly supabase: SupabaseClient = defaultSupabase) {}
+  constructor(private readonly supabase: SupabaseClient = supabaseAdmin) {}
+
+  private async readPages<Row>(
+    page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>,
+    errorMessage: string,
+  ): Promise<Row[]> {
+    const pageSize = 500;
+    const rows: Row[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await page(from, from + pageSize - 1);
+      if (error || !data) throw new DatabaseError(errorMessage);
+      rows.push(...data);
+      if (data.length < pageSize) return rows;
+    }
+  }
+
+  private readMembers(orgId: string) {
+    return this.readPages(
+      (from, to) => this.supabase
+        .from('organization_members')
+        .select('id, status, created_at')
+        .eq('organization_id', orgId)
+        .eq('role', 'Member')
+        .order('id')
+        .range(from, to),
+      'Unable to load organization member analytics',
+    );
+  }
+
+  private readAttendance(orgId: string, fromDate: string, toDate: string) {
+    return this.readPages(
+      (from, to) => this.supabase
+        .from('attendance_logs')
+        .select('id, user_id, member_id, check_in_time, duration_minutes, status')
+        .eq('organization_id', orgId)
+        .gte('check_in_time', fromDate)
+        .lte('check_in_time', toDate + 'T23:59:59.999Z')
+        .order('id')
+        .range(from, to),
+      'Unable to load organization attendance analytics',
+    );
+  }
 
   /**
    * Parses and securely bounds time window query parameters.
@@ -138,14 +179,7 @@ export class OwnerAnalyticsService {
    * Source: organization_members
    */
   public async getMemberAnalytics(orgId: string, bounds: TimeWindowBounds): Promise<MemberAnalyticsData> {
-    const { data: members, error } = await this.supabase
-      .from('organization_members')
-      .select('id, user_id, role, status, created_at')
-      .eq('organization_id', orgId)
-      .eq('role', 'Member');
-
-    if (error || !members) throw new DatabaseError('Unable to load organization member analytics');
-    const memberList = members;
+    const memberList = await this.readMembers(orgId);
     const totalMembers = memberList.length;
 
     if (totalMembers === 0) {
@@ -230,24 +264,10 @@ export class OwnerAnalyticsService {
    * Source: canonical attendance_logs
    */
   public async getAttendanceAnalytics(orgId: string, bounds: TimeWindowBounds): Promise<AttendanceAnalyticsData> {
-    // Current period logs
-    const { data: currentLogsData } = await this.supabase
-      .from('attendance_logs')
-      .select('id, user_id, check_in_time, duration_minutes, status')
-      .eq('organization_id', orgId)
-      .gte('check_in_time', bounds.from)
-      .lte('check_in_time', bounds.to + 'T23:59:59.999Z');
-
-    // Previous period logs
-    const { data: prevLogsData } = await this.supabase
-      .from('attendance_logs')
-      .select('id, user_id, check_in_time')
-      .eq('organization_id', orgId)
-      .gte('check_in_time', bounds.previousFrom)
-      .lte('check_in_time', bounds.previousTo + 'T23:59:59.999Z');
-
-    const currentLogs = currentLogsData || [];
-    const prevLogs = prevLogsData || [];
+    const [currentLogs, prevLogs] = await Promise.all([
+      this.readAttendance(orgId, bounds.from, bounds.to),
+      this.readAttendance(orgId, bounds.previousFrom, bounds.previousTo),
+    ]);
 
     const totalVisits = currentLogs.length;
 
@@ -293,7 +313,7 @@ export class OwnerAnalyticsService {
       };
     }
 
-    const uniqueMembers = new Set(currentLogs.map((l: any) => l.user_id)).size;
+    const uniqueMembers = new Set(currentLogs.map(log => log.user_id ?? log.member_id)).size;
     const avgDailyVisits =
       bounds.daysInPeriod > 0 ? Math.round((totalVisits / bounds.daysInPeriod) * 10) / 10 : 0;
     const avgVisitsPerMember =
@@ -317,7 +337,7 @@ export class OwnerAnalyticsService {
       }
 
       dailyVisitMap[dateKey] = dailyVisitMap[dateKey] || new Set();
-      dailyVisitMap[dateKey].add(log.user_id);
+      dailyVisitMap[dateKey].add(log.user_id ?? log.member_id);
 
       if (typeof log.duration_minutes === 'number' && log.duration_minutes > 0) {
         totalDuration += log.duration_minutes;
@@ -441,14 +461,17 @@ export class OwnerAnalyticsService {
     }
 
     // 3. Fetch active trainer member assignments
-    const { data: assignments } = await this.supabase
-      .from('trainer_member_assignments')
-      .select('id, trainer_user_id, member_user_id, status')
-      .eq('organization_id', orgId)
-      .eq('status', 'active');
-
-    const assignmentList = assignments || [];
-    const assignedMemberSet = new Set(assignmentList.map((a: any) => a.member_user_id));
+    const assignmentList = await this.readPages(
+      (from, to) => this.supabase
+        .from('trainer_member_assignments')
+        .select('id, trainer_user_id, member_user_id, member_id, status')
+        .eq('organization_id', orgId)
+        .eq('status', 'active')
+        .order('id')
+        .range(from, to),
+      'Unable to load organization trainer assignments',
+    );
+    const assignedMemberSet = new Set(assignmentList.map(assignment => assignment.member_user_id ?? assignment.member_id));
     const assignedMembers = assignedMemberSet.size;
 
     const countByTrainer = new Map<string, number>();
@@ -499,33 +522,15 @@ export class OwnerAnalyticsService {
   public async getRetentionAnalytics(orgId: string, bounds: TimeWindowBounds): Promise<RetentionAnalyticsData> {
     const definition = `Attendance Retention Rate: Percentage of distinct gym attendees from the prior ${bounds.daysInPeriod} days who returned and checked in during this ${bounds.daysInPeriod}-day window.`;
 
-    const { data: currentLogsData } = await this.supabase
-      .from('attendance_logs')
-      .select('user_id')
-      .eq('organization_id', orgId)
-      .gte('check_in_time', bounds.from)
-      .lte('check_in_time', bounds.to + 'T23:59:59.999Z');
-
-    const { data: prevLogsData } = await this.supabase
-      .from('attendance_logs')
-      .select('user_id')
-      .eq('organization_id', orgId)
-      .gte('check_in_time', bounds.previousFrom)
-      .lte('check_in_time', bounds.previousTo + 'T23:59:59.999Z');
-
-    const currentUnique = new Set((currentLogsData || []).map((l: any) => l.user_id));
-    const previousUnique = new Set((prevLogsData || []).map((l: any) => l.user_id));
-
-    // Active member ratio from organization_members
-    const { data: members } = await this.supabase
-      .from('organization_members')
-      .select('status')
-      .eq('organization_id', orgId)
-      .eq('role', 'Member');
-
-    const memberList = members || [];
+    const [currentLogs, prevLogs, memberList] = await Promise.all([
+      this.readAttendance(orgId, bounds.from, bounds.to),
+      this.readAttendance(orgId, bounds.previousFrom, bounds.previousTo),
+      this.readMembers(orgId),
+    ]);
+    const currentUnique = new Set(currentLogs.map((log) => log.user_id ?? log.member_id));
+    const previousUnique = new Set(prevLogs.map((log) => log.user_id ?? log.member_id));
     const totalMembers = memberList.length;
-    const activeCount = memberList.filter((m: any) => m.status === 'active').length;
+    const activeCount = memberList.filter((member) => member.status === 'active').length;
     const activeMemberRatio =
       totalMembers > 0 ? Math.round((activeCount / totalMembers) * 1000) / 10 : 0;
 

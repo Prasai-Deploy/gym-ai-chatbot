@@ -2,7 +2,6 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntitlementService } from '../../src/modules/billing/services/EntitlementService';
 import { BillingService } from '../../src/modules/billing/services/BillingService';
-import { RateLimitGuard } from '../../src/modules/ai/safety/RateLimitGuard';
 import { getProductMode } from '../../src/config/productMode';
 import { app } from '../../src/app/app';
 import { runConsumerReconciliation } from '../../scripts/reconcile_consumer_subscription';
@@ -278,13 +277,4 @@ describe('Phase 16A server product mode', () => {
       .send({ message: '' })).status).toBe(400);
   });
 
-  it('retains per-user minute protection; the daily quota is now tested atomically in PostgreSQL', () => {
-    vi.useFakeTimers();
-    const guard = new RateLimitGuard();
-    for (let index = 0; index < 30; index++) expect(guard.checkRateLimit('alice').isSuccess()).toBe(true);
-    expect(guard.checkRateLimit('alice').error.statusCode).toBe(429);
-    expect(guard.checkRateLimit('bob').isSuccess()).toBe(true);
-    vi.advanceTimersByTime(61_000);
-    expect(guard.checkRateLimit('alice').isSuccess()).toBe(true);
-  });
 });

@@ -1,9 +1,11 @@
 import { getRole } from '@middleware/rbac.middleware';
+import { supabaseAdmin } from '@database/supabase';
 import { Request, Response, NextFunction } from 'express';
+import { TrainerRepository } from './trainer.repository';
 import { TrainerService } from './trainer.service';
 import { ForbiddenError, ValidationError } from '@errors/AppError';
 
-const service = new TrainerService();
+const service = new TrainerService(new TrainerRepository(supabaseAdmin));
 
 export const getTrainers = async (req: Request, res: Response, next: NextFunction) => {
   try {

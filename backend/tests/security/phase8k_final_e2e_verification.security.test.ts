@@ -15,8 +15,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app/app';
 import crypto from 'crypto';
-import { ToolPermissionEngine } from '../../src/modules/ai/safety/ToolPermissionEngine';
-import { b2bToolRegistry } from '../../src/modules/ai/advisor/orgAdvisor.routes';
 import { STRIVA_PRICING } from '../../src/modules/billing/domain/BillingSchemas';
 
 vi.mock('../../src/database/supabase', () => {
@@ -343,53 +341,6 @@ describe('Phase 8K: Final Security, Integration & E2E Verification', () => {
 
   // ==========================================================================
   // SECTION 3: B2B TRINETRA & CONSUMER AI ISOLATION
-  // ==========================================================================
-  describe('3. TRINETRA B2B and Consumer Boundaries & Tool Authorization', () => {
-    it('3.1 should reject consumer AI conversation access from B2B advisor endpoints', async () => {
-      // Requesting consumer conversation through B2B route
-      const res = await request(app)
-        .get('/api/v1/organizations/current/advisor/conversations/conv-consumer-1/messages')
-        .set('Authorization', 'Bearer token-alpha-owner');
-
-      expect([403, 404]).toContain(res.status);
-    });
-
-    it('3.2 should enforce role boundaries: deny Gym Manager from executing B2B billing tool', async () => {
-      const tool = b2bToolRegistry.getTool('get_organization_billing_status');
-      expect(tool).toBeDefined();
-
-      const permissionEngine = new ToolPermissionEngine();
-
-      // Organization Owner executes billing tool -> APPROVED
-      const ownerPerm = permissionEngine.validateToolExecution(
-        tool!,
-        { userId: 'usr-alpha-owner', organizationId: 'org-alpha', userRole: 'Organization Owner' },
-        {}
-      );
-      expect(ownerPerm.isSuccess()).toBe(true);
-
-      // Gym Manager executes billing tool -> DENIED
-      const managerPerm = permissionEngine.validateToolExecution(
-        tool!,
-        { userId: 'usr-alpha-mgr', organizationId: 'org-alpha', userRole: 'Gym Manager' },
-        {}
-      );
-      expect(managerPerm.isFailure()).toBe(true);
-      expect(managerPerm.error.statusCode).toBe(403);
-    });
-
-    it('3.3 should verify all registered B2B advisor tools are strictly read-only and prevent mutation', () => {
-      const b2bTools = b2bToolRegistry.listTools();
-      expect(b2bTools.length).toBe(7);
-
-      for (const tool of b2bTools) {
-        expect(tool.name).toMatch(/^(get_|fetch_|view_)/i);
-      }
-    });
-  });
-
-  // ==========================================================================
-  // SECTION 4: NOTIFICATIONS & RECIPIENT-SPECIFIC READ ISOLATION
   // ==========================================================================
   describe('4. Notification Isolation & Recipient-Specific Read State', () => {
     it('4.1 should enforce recipient-specific read states and prevent global mutation', async () => {

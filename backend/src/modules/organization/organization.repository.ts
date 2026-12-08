@@ -1,5 +1,6 @@
 import { supabase as defaultSupabase } from '@database/supabase';
-import { ForbiddenError } from '@errors/AppError';
+import { workspaceMembershipRole } from '@middleware/rbac.middleware';
+import { DatabaseError, ForbiddenError, PublicAppError } from '@errors/AppError';
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
   Organization,
@@ -17,22 +18,48 @@ import {
   MemberDetailView,
 } from './organization.types';
 
+const WORKSPACE_PAGE_SIZE = 100;
+
+async function readAuthorizationRows<Row>(page: (from: number, to: number) =>
+  PromiseLike<{ data: Row[] | null; error: unknown }>): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += WORKSPACE_PAGE_SIZE) {
+    const { data, error } = await page(from, from + WORKSPACE_PAGE_SIZE - 1);
+    if (error || !data) throw new ForbiddenError('Unable to verify organization membership');
+    rows.push(...data);
+    if (data.length < WORKSPACE_PAGE_SIZE) return rows;
+  }
+}
+
 export class OrganizationRepository {
   constructor(private readonly supabase: SupabaseClient = defaultSupabase) {}
 
   async getAuthorizationMemberships(userId: string) {
     const [memberships, ownedOrganizations] = await Promise.all([
-      this.supabase.from('organization_members').select('organization_id, user_id, role, status').eq('user_id', userId),
-      this.supabase.from('organizations').select('id, owner_id').eq('owner_id', userId),
+      readAuthorizationRows<{ organization_id: string; user_id: string; role: string; status: string }>((from, to) =>
+        this.supabase.from('organization_members').select('organization_id, user_id, role, status')
+          .eq('user_id', userId).order('organization_id').range(from, to)),
+      readAuthorizationRows<{ id: string; owner_id: string }>((from, to) =>
+        this.supabase.from('organizations').select('id, owner_id')
+          .eq('owner_id', userId).order('id').range(from, to)),
     ]);
 
-    if (memberships.error || ownedOrganizations.error) {
-      throw new ForbiddenError('Unable to verify organization membership');
-    }
     return {
-      memberships: (memberships.data ?? []).filter((member) => member.user_id === userId),
-      ownedOrganizations: (ownedOrganizations.data ?? []).filter((org) => org.owner_id === userId),
+      memberships: memberships.filter(member => member.user_id === userId),
+      ownedOrganizations: ownedOrganizations.filter(org => org.owner_id === userId),
     };
+  }
+
+  async getWorkspaceGymNames(ids: string[]): Promise<Array<Pick<Organization, 'id' | 'name'>>> {
+    const gyms: Array<Pick<Organization, 'id' | 'name'>> = [];
+    // Keep the filtered request URL within the Data API's limits.
+    for (let start = 0; start < ids.length; start += WORKSPACE_PAGE_SIZE) {
+      const batch = ids.slice(start, start + WORKSPACE_PAGE_SIZE);
+      const { data, error } = await this.supabase.from('organizations').select('id, name').in('id', batch);
+      if (error || !data) throw new DatabaseError('Unable to load available gym names');
+      gyms.push(...data.filter(gym => batch.includes(gym.id)));
+    }
+    return gyms;
   }
 
   async findById(orgId: string): Promise<Organization | null> {
@@ -105,7 +132,7 @@ export class OrganizationRepository {
   async getUserOrganizations(userId: string): Promise<Organization[]> {
     const { data: memberOrgs, error: memberErr } = await this.supabase
       .from('organization_members')
-      .select('organization_id, status, organizations(*)')
+      .select('organization_id, status, role, organizations(*)')
       .eq('user_id', userId);
 
     const { data: ownedOrgs, error: ownerErr } = await this.supabase
@@ -116,7 +143,7 @@ export class OrganizationRepository {
     const orgs: Organization[] = [];
     if (!memberErr && memberOrgs) {
       memberOrgs.forEach((mo: any) => {
-        if (mo.status === 'active' && mo.organizations) orgs.push(mo.organizations as Organization);
+        if (mo.status === 'active' && workspaceMembershipRole(mo.role) === 'Organization Owner' && mo.organizations) orgs.push(mo.organizations as Organization);
       });
     }
     if (!ownerErr && ownedOrgs) {
@@ -179,6 +206,25 @@ export class OrganizationRepository {
   ): Promise<PaginatedMembersResult> {
     const page = Math.max(1, Number(options.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(options.limit) || 10));
+    const { data, error } = await this.supabase.rpc('read_gym_member_directory', {
+      p_organization_id: orgId,
+      p_page: page,
+      p_limit: limit,
+      p_search: options.search?.trim() || null,
+      p_status: options.status ?? 'all',
+      p_role: options.role?.trim() || null,
+    });
+    if (error?.code === 'PGRST202') return this.getLegacyMemberPage(orgId, options, page, limit);
+    if (error || !data || !Array.isArray(data.items) || data.items.length > limit
+        || !Number.isSafeInteger(data.total) || data.total < data.items.length) {
+      throw new DatabaseError('Unable to read the member directory');
+    }
+    return { items: data.items, pagination: { total: data.total, page, limit, totalPages: Math.ceil(data.total / limit) } };
+  }
+
+  private async getLegacyMemberPage(
+    orgId: string, options: MemberQueryOptions, page: number, limit: number,
+  ): Promise<PaginatedMembersResult> {
     const search = options.search?.trim();
     const statusFilter = options.status;
     const roleFilter = options.role?.trim();
@@ -186,7 +232,7 @@ export class OrganizationRepository {
     // Fetch candidate memberships before reading any profile data.
     let query = this.supabase
       .from('organization_members')
-      .select('*, profiles(id, email, full_name, avatar_url, timezone), location:organization_locations(id, name)')
+      .select('*, profiles(id, email, full_name, avatar_url, timezone), location:organization_locations(id, name, organization_id)', { count: 'exact' })
       .eq('organization_id', orgId);
 
     if (roleFilter && roleFilter !== 'all') {
@@ -195,8 +241,12 @@ export class OrganizationRepository {
 
     query = query.order('created_at', { ascending: false }).order('id', { ascending: true });
 
-    const { data: rawMembers, error: membersError } = await query;
-    if (membersError || !rawMembers || rawMembers.length === 0) {
+    const { data: rawMembers, count, error: membersError } = await query.limit(1000);
+    if (membersError || !rawMembers || count === null) throw new DatabaseError('Unable to read the member directory');
+    if (count > rawMembers.length) {
+      throw new PublicAppError('GYM_DIRECTORY_UPGRADE_REQUIRED', 'The full member directory is temporarily unavailable.', 503, true);
+    }
+    if (rawMembers.length === 0) {
       return {
         items: [],
         pagination: { total: 0, page, limit, totalPages: 0 },
@@ -208,10 +258,11 @@ export class OrganizationRepository {
     // 3. Batch fetch profiles if not embedded by PostgREST
     const profileMap = new Map<string, any>();
     if (rawMembers.some((member) => !member.profiles) && userIds.length > 0) {
-      const { data: profilesData } = await this.supabase
+      const { data: profilesData, error: profileError } = await this.supabase
         .from('profiles')
         .select('id, email, full_name, avatar_url, timezone')
         .in('id', userIds);
+      if (profileError) throw new DatabaseError('Unable to read gym member profiles');
       if (profilesData) {
         profilesData.forEach((p: any) => profileMap.set(p.id, p));
       }
@@ -220,12 +271,13 @@ export class OrganizationRepository {
     // Batch fetch latest attendance check-in for last activity.
     const activityMap = new Map<string, string>();
     if (userIds.length > 0) {
-      const { data: attendanceData } = await this.supabase
+      const { data: attendanceData, error: attendanceError } = await this.supabase
         .from('attendance_logs')
         .select('user_id, check_in_time')
         .eq('organization_id', orgId)
         .in('user_id', userIds)
         .order('check_in_time', { ascending: false });
+      if (attendanceError) throw new DatabaseError('Unable to read member attendance');
       if (attendanceData) {
         attendanceData.forEach((a: any) => {
           if (!activityMap.has(a.user_id)) {
@@ -238,6 +290,7 @@ export class OrganizationRepository {
     // Preserve the existing status buckets using the organization membership row.
     const mappedItems: MemberListItem[] = rawMembers.map((m: any) => {
       const profile = m.profiles ?? profileMap.get(m.user_id);
+      const location = m.location?.organization_id === orgId ? m.location : null;
 
       return {
         id: m.id,
@@ -252,8 +305,8 @@ export class OrganizationRepository {
         trialEndsAt: null,
         joinedAt: m.created_at,
         lastActivityAt: activityMap.get(m.user_id) || null,
-        locationId: m.location_id || null,
-        locationName: m.location?.name || null,
+        locationId: location?.id || null,
+        locationName: location?.name || null,
       };
     });
 
@@ -290,36 +343,39 @@ export class OrganizationRepository {
   async getMemberDetails(orgId: string, memberId: string): Promise<MemberDetailView | null> {
     const { data: member, error } = await this.supabase
       .from('organization_members')
-      .select('*, profiles(id, email, full_name, avatar_url, timezone), location:organization_locations(id, name)')
+      .select('*, location:organization_locations(id, name)')
       .eq('organization_id', orgId)
       .or(`id.eq.${memberId},user_id.eq.${memberId}`)
       .maybeSingle();
 
-    if (error || !member) return null;
+    if (error) throw new DatabaseError('Unable to load member details');
+    if (!member) return null;
 
-    let profile = member.profiles;
-    if (!profile?.email) {
-      const { data: profData } = await this.supabase
+    const { data: details, error: detailsError } = member.role === 'Member' ? await this.supabase
+      .from('gym_member_details').select('name,email,phone,renewal_date')
+      .eq('organization_id', orgId).eq('member_id', member.id).maybeSingle() : { data: null, error: null };
+    if (detailsError && !['PGRST205', '42P01'].includes(detailsError.code)) {
+      throw new DatabaseError('Unable to load member contact details');
+    }
+    const { data: profile } = member.user_id ? await this.supabase
         .from('profiles')
         .select('id, email, full_name, avatar_url, timezone')
         .eq('id', member.user_id)
-        .maybeSingle();
-      profile = profData;
-    }
+        .maybeSingle() : { data: null };
 
     let fitnessSummary: { level: string | null; primaryGoal: string | null } | null = null;
-    const { data: fitnessData } = await this.supabase
+    const { data: fitnessData } = member.user_id ? await this.supabase
       .from('v2_fitness_profiles')
       .select('level, primary_goal')
       .eq('id', member.user_id)
-      .maybeSingle();
+      .maybeSingle() : { data: null };
 
     if (fitnessData) {
       fitnessSummary = {
         level: fitnessData.level || null,
         primaryGoal: fitnessData.primary_goal || null,
       };
-    } else {
+    } else if (member.user_id) {
       const { data: legacyFitness } = await this.supabase
         .from('fitness_profiles')
         .select('level, primary_goal')
@@ -333,12 +389,15 @@ export class OrganizationRepository {
       }
     }
 
-    const { data: attendances, count: totalCheckIns } = await this.supabase
+    const attendance = this.supabase
       .from('attendance_logs')
       .select('check_in_time', { count: 'exact' })
-      .eq('organization_id', orgId)
-      .eq('user_id', member.user_id)
-      .order('check_in_time', { ascending: false });
+      .eq('organization_id', orgId);
+    if (member.user_id) attendance.eq('user_id', member.user_id);
+    else attendance.eq('member_id', member.id);
+    const { data: attendances, count: totalCheckIns, error: attendanceError } = await attendance
+      .order('check_in_time', { ascending: false }).limit(1);
+    if (attendanceError) throw new DatabaseError('Unable to load member attendance');
 
     const lastCheckInAt = attendances?.[0]?.check_in_time || null;
 
@@ -348,8 +407,10 @@ export class OrganizationRepository {
       id: member.id,
       userId: member.user_id,
       organizationId: member.organization_id,
-      name: profile?.full_name || 'Member',
-      email: profile?.email || '',
+      name: details?.name || profile?.full_name || 'Member',
+      email: (details ? details.email : profile?.email) || '',
+      phone: details?.phone ?? null,
+      renewalDate: details?.renewal_date ?? null,
       avatarUrl: profile?.avatar_url || null,
       timezone: profile?.timezone || 'UTC',
       role: member.role || 'Member',

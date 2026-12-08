@@ -10,7 +10,9 @@ export interface MemberQueryParams {
 
 export interface MemberListItem {
   id: string;
-  userId: string;
+  userId: string | null;
+  phone?: string | null;
+  renewalDate?: string | null;
   name: string;
   email: string;
   avatarUrl: string | null;
@@ -39,7 +41,9 @@ export interface PaginatedMembersResult {
 
 export interface MemberDetailView {
   id: string;
-  userId: string;
+  userId: string | null;
+  phone?: string | null;
+  renewalDate?: string | null;
   organizationId: string;
   name: string;
   email: string;
@@ -68,7 +72,31 @@ export interface MemberDetailView {
   };
 }
 
+export interface MemberChanges {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  status: 'active' | 'inactive';
+  renewalDate: string | null;
+}
+
+export interface MemberImportResult {
+  ready: number;
+  created: number;
+  duplicates: number;
+  invalid: number;
+  rows: Array<{ rowNumber: number; status: 'ready' | 'created' | 'duplicate' | 'invalid'; name?: string; reason?: string }>;
+}
+
 export const organizationApi = {
+  saveMember: async (changes: MemberChanges, memberId?: string): Promise<{ success: boolean; data: { id: string } }> => (
+    memberId ? httpClient.patch(`/organizations/current/members/${memberId}`, changes)
+      : httpClient.post('/organizations/current/members', changes)
+  ),
+  importMembers: async (csv: string, confirm: boolean): Promise<{ success: boolean; data: MemberImportResult }> =>
+    httpClient.post(`/organizations/current/members/import/${confirm ? 'confirm' : 'preview'}`, csv, {
+      headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+    }),
   getUserOrganizations: async () => httpClient.get('/organizations'),
   getCurrentOrganization: async () => httpClient.get('/organizations/current'),
   getOverview: async () => httpClient.get('/organizations/current/overview'),

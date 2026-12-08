@@ -15,6 +15,9 @@ export default defineConfig({
     environment: 'node',
     env: { STRIVA_PRODUCT_MODE: 'subscription' },
     setupFiles: ['backend/tests/phase17.setup.ts'],
-    include: ['backend/tests/security/{phase17_*,phase18_*,phase16e4b_signup_migration,ai_memory_phase6b,ai_memory,phase6e_e2e_release_gate}.security.test.ts'],
+    include: [
+      'backend/tests/security/{phase0_*,phase1_member_onboarding,phase2_member_fees,phase3_gym_exports,phase4_member_plans,phase6_platform_administration}.security.test.ts',
+      'backend/tests/security/{phase17_*,phase16e4b_signup_migration}.security.test.ts',
+    ],
   },
 });

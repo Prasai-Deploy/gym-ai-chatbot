@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge } from '../components/Badge';
-import { Users, Sparkles, AlertTriangle, ShieldCheck } from '../icons';
+import { Users, AlertTriangle, ShieldCheck } from '../icons';
 import { cn } from '../tokens';
 
 export interface MemberHeroProps {
@@ -29,9 +29,6 @@ export const MemberHero: React.FC<MemberHeroProps> = React.memo(({
         <div className="flex items-center gap-2">
           <Badge variant="primary" size="sm" icon={<Users className="w-3.5 h-3.5" />}>
             CUSTOMER SUCCESS PLATFORM
-          </Badge>
-          <Badge variant="ai" size="sm" icon={<Sparkles className="w-3.5 h-3.5" />}>
-            TRINETRA RETENTION ENGINE
           </Badge>
         </div>
 

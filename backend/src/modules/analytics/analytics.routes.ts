@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
 import { tenantMiddleware } from '@middleware/tenant.middleware';
-import { getRole, requireRoles } from '@middleware/rbac.middleware';
+import { getRole, OWNER_WORKSPACE_ROLES, requireRoles } from '@middleware/rbac.middleware';
 import { analyticsEngine } from './AnalyticsEngine';
 import {
   attendanceAnalytics,
@@ -16,6 +16,7 @@ import { AttendanceService } from '../attendance/attendance.service';
 export const analyticsRouter = Router();
 analyticsRouter.use(requireAuth);
 analyticsRouter.use(tenantMiddleware);
+analyticsRouter.use(requireRoles(OWNER_WORKSPACE_ROLES));
 
 const attendanceService = new AttendanceService();
 
@@ -43,8 +44,6 @@ function getOrgId(req: any): string {
  */
 analyticsRouter.get(
   '/overview',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   async (req, res, next) => {
     try {
       const bounds = ownerAnalyticsService.parseTimeWindow(
@@ -66,8 +65,6 @@ analyticsRouter.get(
  */
 analyticsRouter.get(
   '/members',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   async (req, res, next) => {
     try {
       const bounds = ownerAnalyticsService.parseTimeWindow(
@@ -89,8 +86,6 @@ analyticsRouter.get(
  */
 analyticsRouter.get(
   '/attendance',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   async (req, res, next) => {
     try {
       const bounds = ownerAnalyticsService.parseTimeWindow(
@@ -112,8 +107,6 @@ analyticsRouter.get(
  */
 analyticsRouter.get(
   '/trainers',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   async (req, res, next) => {
     try {
       const bounds = ownerAnalyticsService.parseTimeWindow(
@@ -135,8 +128,6 @@ analyticsRouter.get(
  */
 analyticsRouter.get(
   '/retention',
-  requireAuth,
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
   async (req, res, next) => {
     try {
       const bounds = ownerAnalyticsService.parseTimeWindow(
@@ -198,7 +189,7 @@ analyticsRouter.post('/attendance/checkout', requireAuth, async (req: any, res, 
 });
 
 // ─── Additional Workouts & Nutrition Telemetry ──────────────────────────────
-analyticsRouter.get('/workouts', requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), async (req, res, next) => {
+analyticsRouter.get('/workouts', async (req, res, next) => {
   try {
     const data = await workoutAnalytics.compute(getOrgId(req), getPeriod(req));
     res.json({ success: true, data });
@@ -207,7 +198,7 @@ analyticsRouter.get('/workouts', requireRoles(['Platform Super Admin', 'Organiza
   }
 });
 
-analyticsRouter.get('/nutrition', requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), async (req, res, next) => {
+analyticsRouter.get('/nutrition', async (req, res, next) => {
   try {
     const data = await nutritionAnalytics.compute(getOrgId(req), getPeriod(req));
     res.json({ success: true, data });
@@ -217,7 +208,7 @@ analyticsRouter.get('/nutrition', requireRoles(['Platform Super Admin', 'Organiz
 });
 
 // ─── Reports & Export ────────────────────────────────────────────────────────
-analyticsRouter.post('/reports', requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']), async (req, res, next) => {
+analyticsRouter.post('/reports', async (req, res, next) => {
   try {
     const { reportType, format } = req.body ?? {};
     if (['executive', 'revenue', 'members', 'trainers', 'retention'].includes(reportType)) {

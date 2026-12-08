@@ -1,6 +1,13 @@
 import { AttendanceRepository } from './attendance.repository';
-import { AttendanceRecord, CheckInDTO, TodayAttendanceOverview, TodayAttendanceItem } from './attendance.types';
+import { AttendanceRecord, TodayAttendanceOverview, TodayAttendanceItem } from './attendance.types';
 import { ForbiddenError, ValidationError, NotFoundError, ConflictError } from '@errors/AppError';
+import { z } from 'zod';
+
+const checkInInput = z.object({
+  userId: z.string().min(1).nullish(),
+  memberId: z.string().uuid().nullish(),
+  locationId: z.string().uuid().nullish(),
+}).refine(value => !(value.memberId && value.userId), 'Provide one member identifier.');
 
 export class AttendanceService {
   constructor(private readonly repository: AttendanceRepository = new AttendanceRepository()) {}
@@ -9,12 +16,15 @@ export class AttendanceService {
     callerUserId: string,
     callerRole: string,
     orgId: string,
-    dto: CheckInDTO
+    payload: unknown
   ): Promise<AttendanceRecord> {
-    const targetUserId = dto.userId || callerUserId;
+    const input = checkInInput.safeParse(payload ?? {});
+    if (!input.success) throw new ValidationError('Provide a valid member and attendance location.');
+    const { userId, memberId, locationId } = input.data;
+    const targetUserId = userId ?? callerUserId;
 
     // 1. If checking in someone other than self:
-    if (targetUserId !== callerUserId) {
+    if (memberId || targetUserId !== callerUserId) {
       const allowedStaffRoles = [
         'Platform Super Admin',
         'Organization Owner',
@@ -28,10 +38,18 @@ export class AttendanceService {
       }
     }
 
+    const canonical = await this.repository.checkInMember(orgId, memberId ?? null,
+      memberId ? null : targetUserId, locationId ?? null);
+    if (canonical) return canonical;
+    if (memberId) throw new ForbiddenError('Member does not belong to this organization.');
+
     // 2. Validate target member belongs to this organization
     const belongsToOrg = await this.repository.isUserInOrg(orgId, targetUserId);
     if (!belongsToOrg) {
       throw new ForbiddenError(`Target user does not belong to organization '${orgId}'`);
+    }
+    if (locationId && !(await this.repository.isLocationInOrg(orgId, locationId))) {
+      throw new ForbiddenError('Attendance location does not belong to this organization');
     }
 
     // 3. Prevent duplicate active check-ins within last 12 hours
@@ -48,7 +66,7 @@ export class AttendanceService {
     const record = await this.repository.createCheckIn({
       organization_id: orgId,
       user_id: targetUserId,
-      location_id: dto.locationId,
+      location_id: locationId ?? undefined,
       check_in_time: new Date().toISOString(),
       status: 'active',
     });
@@ -87,9 +105,9 @@ export class AttendanceService {
     const checkInTime = new Date(existing.check_in_time);
     const durationMinutes = Math.max(0, Math.round((now.getTime() - checkInTime.getTime()) / 60000));
 
-    const updated = await this.repository.checkOut(attendanceId, now.toISOString(), durationMinutes);
+    const updated = await this.repository.checkOut(orgId, attendanceId, now.toISOString(), durationMinutes);
     if (!updated) {
-      throw new ValidationError('Failed to record attendance checkout');
+      throw new ConflictError('This attendance session is no longer active.');
     }
 
     return updated;
@@ -99,7 +117,8 @@ export class AttendanceService {
     return this.repository.getTodayOverview(orgId);
   }
 
-  async getHistory(orgId: string, userId?: string, limit = 50): Promise<AttendanceRecord[] | TodayAttendanceItem[]> {
+  async getHistory(orgId: string, userId?: string, limit = 50, memberId?: string): Promise<AttendanceRecord[] | TodayAttendanceItem[]> {
+    if (memberId) return this.repository.getMemberHistory(orgId, memberId, limit);
     if (!userId) {
       return this.repository.getOrganizationHistory(orgId, limit);
     }

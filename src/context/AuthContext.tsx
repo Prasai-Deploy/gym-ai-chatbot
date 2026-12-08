@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -7,19 +8,12 @@ interface User {
   name: string;
   email: string;
   avatar: string;
-  role?: string;
-  water_goal?: number;
-  calorie_goal?: number;
-  protein_goal?: number;
-  carb_goal?: number;
-  fat_goal?: number;
 }
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  setUser: React.Dispatch<React.SetStateAction<User | null>>;
-  logout: () => void;
+  logout: () => Promise<void>;
   rehydrate: () => Promise<User | null>;
 }
 
@@ -31,16 +25,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Helper to map Supabase User to our app's User interface
-  const mapSupabaseUser = (sbUser: any): User | null => {
+  const mapSupabaseUser = (sbUser?: SupabaseUser): User | null => {
     if (!sbUser) return null;
     return {
-      id: sbUser.id as string,
+      id: sbUser.id,
       email: sbUser.email || '',
       name: sbUser.user_metadata?.full_name || sbUser.user_metadata?.name || 'User',
       avatar: sbUser.user_metadata?.avatar_url || '',
-      // Display trusted Auth app metadata only; backend membership/RBAC still authorizes operations.
-      role: sbUser.app_metadata?.role || (sbUser.email === 'demo@sweatfix.com' ? 'Demo User' : 'Member'),
     };
   };
 
@@ -49,8 +40,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       
-      // If no Supabase session, the user is not authenticated.
-      // (Demo logins now natively generate a Supabase session).
       if (!session) {
         setUser(null);
         return null;
@@ -98,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, setUser, logout, rehydrate }}>
+    <AuthContext.Provider value={{ user, loading, logout, rehydrate }}>
       {children}
     </AuthContext.Provider>
   );
