@@ -1,7 +1,8 @@
 export interface AttendanceRecord {
   id: string;
   organization_id: string;
-  user_id: string;
+  user_id: string | null;
+  member_id?: string | null;
   location_id?: string;
   check_in_time: string;
   check_out_time?: string;
@@ -12,6 +13,7 @@ export interface AttendanceRecord {
 
 export interface CheckInDTO {
   userId?: string;
+  memberId?: string;
   locationId?: string;
 }
 
@@ -21,7 +23,8 @@ export interface CheckOutDTO {
 
 export interface TodayAttendanceItem {
   id: string;
-  userId: string;
+  userId: string | null;
+  memberId?: string | null;
   name: string;
   email: string;
   avatarUrl: string | null;

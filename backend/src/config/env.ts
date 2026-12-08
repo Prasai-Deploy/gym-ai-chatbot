@@ -76,9 +76,6 @@ export const envSchema = z.object({
     .optional()
     .transform((val) => (val === '' ? undefined : val))
     .pipe(databaseUrlSchema.optional()),
-  GROQ_API_KEY: z.string().optional(),
-  GROQ_PRIMARY_MODEL: z.string().optional().default(process.env.GROQ_PRIMARY_MODEL || 'openai/gpt-oss-20b'),
-  GROQ_FALLBACK_MODEL: z.string().optional().default(process.env.GROQ_FALLBACK_MODEL || ''),
   RAZORPAY_KEY_ID: z.string().optional().default(process.env.RAZORPAY_KEY_ID || ''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(process.env.RAZORPAY_KEY_SECRET || ''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(process.env.RAZORPAY_WEBHOOK_SECRET || ''),

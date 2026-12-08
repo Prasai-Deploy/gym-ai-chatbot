@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, UserMinus, UserPlus, Users, Calendar, AlertCircle, Loader2 } from 'lucide-react';
+import { X, UserMinus, UserPlus, AlertCircle, Loader2 } from 'lucide-react';
 import { TrainerDetailView } from '../../../api/trainerApi';
+import { AssignedMembersList } from './AssignedMembersList';
 import { useRemoveAssignment } from '../hooks/useOwnerTrainers';
 
 interface TrainerDetailDrawerProps {
@@ -139,52 +140,16 @@ export const TrainerDetailDrawer: React.FC<TrainerDetailDrawerProps> = ({
                 </button>
               </div>
 
-              {/* Assigned Members List */}
-              <div className="space-y-2.5">
-                {trainer.assignedMembers.length === 0 ? (
-                  <div className="border border-dashed border-white/[0.1] rounded-2xl p-6 text-center text-slate-400 space-y-1">
-                    <Users className="w-6 h-6 mx-auto text-slate-500 mb-1" />
-                    <p className="text-xs font-semibold text-slate-200">No members currently assigned</p>
-                    <p className="text-[11px] text-slate-400">
-                      Click "Assign Member" above to assign an active gym member.
-                    </p>
-                  </div>
-                ) : (
-                  trainer.assignedMembers.map((m) => {
-                    const isDeleting = removingId === m.assignmentId;
-                    return (
-                      <div
-                        key={m.assignmentId}
-                        className="p-3.5 bg-[#111622]/70 border border-white/[0.06] rounded-xl flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-white truncate">{m.name}</p>
-                          <p className="text-[11px] text-slate-400 truncate">{m.email}</p>
-                          <div className="flex items-center gap-1 text-[10px] text-slate-500 mt-1">
-                            <Calendar className="w-3 h-3" />
-                            <span>Assigned {formatDate(m.assignedAt)}</span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemove(m.assignmentId)}
-                          disabled={isDeleting || removeMutation.isPending}
-                          className="min-h-[44px] px-3.5 py-2 text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 border border-white/[0.08] hover:border-rose-500/30 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-                          title="Unassign member"
-                        >
-                          {isDeleting ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <UserMinus className="w-3.5 h-3.5" />
-                          )}
-                          <span>Unassign</span>
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+              <AssignedMembersList members={trainer.assignedMembers} renderAction={(member) => (
+                <button
+                  type="button"
+                  onClick={() => void handleRemove(member.assignmentId)}
+                  disabled={removeMutation.isPending}
+                  className="min-h-11 rounded-lg border border-slate-700 px-3 text-xs text-slate-200 hover:text-rose-300 disabled:opacity-50"
+                >
+                  {removingId === member.assignmentId ? 'Unassigning…' : 'Unassign'}
+                </button>
+              )} />
             </>
           )}
         </div>

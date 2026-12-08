@@ -16,7 +16,8 @@ export interface TrainerListItem {
 
 export interface TrainerAssignedMember {
   assignmentId: string;
-  memberUserId: string;
+  memberId?: string;
+  memberUserId: string | null;
   name: string;
   email: string;
   avatarUrl: string | null;
@@ -42,7 +43,8 @@ export interface TrainerDetailView {
 
 export interface AssignMemberPayload {
   trainerUserId: string;
-  memberUserId: string;
+  memberId?: string;
+  memberUserId?: string;
 }
 
 export interface TrainerMemberAssignmentRecord {

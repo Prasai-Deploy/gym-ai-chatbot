@@ -2,6 +2,7 @@ import { getRole } from '@middleware/rbac.middleware';
 import { Request, Response, NextFunction } from 'express';
 import { AttendanceService } from './attendance.service';
 import { ForbiddenError, ValidationError } from '@errors/AppError';
+import { z } from 'zod';
 
 const service = new AttendanceService();
 
@@ -70,6 +71,8 @@ export const getHistory = async (req: Request, res: Response, next: NextFunction
     const callerRole = getRole(req);
     const isStaff = ['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Front Desk', 'Trainer'].includes(callerRole);
 
+    const memberId = req.query.memberId === undefined ? undefined : z.string().uuid().safeParse(req.query.memberId);
+    if (memberId && (!memberId.success || req.query.userId !== undefined)) throw new ValidationError('Provide one valid member identifier.');
     let targetUserId = req.query.userId as string | undefined;
 
     if (!targetUserId && !isStaff) {
@@ -85,7 +88,7 @@ export const getHistory = async (req: Request, res: Response, next: NextFunction
     }
 
     const limit = req.query.limit ? Number(req.query.limit) : 50;
-    const history = await service.getHistory(orgId, targetUserId, limit);
+    const history = await service.getHistory(orgId, targetUserId, limit, memberId?.data);
 
     res.json({ success: true, data: history });
   } catch (error) {
@@ -100,9 +103,10 @@ export const searchMembers = async (req: Request, res: Response, next: NextFunct
       throw new ForbiddenError('Organization tenant context required');
     }
 
-    const query = (req.query.q as string) || (req.query.search as string) || '';
-    const limit = req.query.limit ? Number(req.query.limit) : 10;
-    const results = await service.searchMembers(orgId, query, limit);
+    const query = z.string().trim().max(100).safeParse(req.query.q ?? req.query.search ?? '');
+    const limit = z.coerce.number().int().min(1).max(100).safeParse(req.query.limit ?? 10);
+    if (!query.success || !limit.success) throw new ValidationError('Provide a valid member search and limit.');
+    const results = await service.searchMembers(orgId, query.data, limit.data);
 
     res.json({ success: true, data: results });
   } catch (error) {

@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import type { User } from '@supabase/supabase-js';
 import { AuthError } from '@errors/AppError';
 import { supabase } from '@database/supabase';
-import { requireRoles, UserRole } from './rbac.middleware';
+import { OWNER_WORKSPACE_ROLES, requireRoles, UserRole } from './rbac.middleware';
 
 declare global {
   namespace Express {
@@ -13,11 +13,7 @@ declare global {
   }
 }
 
-export const ALLOWED_ADMIN_ROLES: UserRole[] = [
-  'Platform Super Admin',
-  'Organization Owner',
-  'Gym Manager',
-];
+export const ALLOWED_ADMIN_ROLES: UserRole[] = [...OWNER_WORKSPACE_ROLES];
 
 /** Verify the bearer token with Supabase Auth before exposing identity to downstream code. */
 export const requireAuth = async (req: Request, _res: Response, next: NextFunction) => {

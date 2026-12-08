@@ -137,7 +137,9 @@ export interface MemberQueryOptions {
 
 export interface MemberListItem {
   id: string;
-  userId: string;
+  userId: string | null;
+  phone?: string | null;
+  renewalDate?: string | null;
   name: string;
   email: string;
   avatarUrl: string | null;
@@ -166,7 +168,9 @@ export interface PaginatedMembersResult {
 
 export interface MemberDetailView {
   id: string;
-  userId: string;
+  userId: string | null;
+  phone?: string | null;
+  renewalDate?: string | null;
   organizationId: string;
   name: string;
   email: string;

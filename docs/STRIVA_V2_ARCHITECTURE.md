@@ -1,134 +1,28 @@
-# STRIVA V2 — SYSTEM ARCHITECTURE SPECIFICATION
+# STRIVA V2 architecture
 
-## 1. HIGH-LEVEL SYSTEM ARCHITECTURE
+## Staff application
 
-STRIVA V2 is structured as a single monorepo separating a modern React Single Page Application (SPA) frontend from a domain-driven modular Express backend, connected to Supabase PostgreSQL.
+The React/Vite application serves the staff sign-in and workspace. Supabase Auth verifies identity. The Express API resolves the workspace from active organization membership, direct ownership, or the trusted platform role in Auth app metadata. Tenant selectors identify a requested organization and the server authorizes that organization before use.
 
-```mermaid
-graph TD
-    Client[React 19 SPA Frontend] -->|HTTPS / REST API / WSS| ExpressApp[Express Node.js Server]
-    ExpressApp --> AuthMiddleware[Supabase Auth JWT Middleware]
-    ExpressApp --> TenantMiddleware[Tenant Isolation & RBAC Middleware]
-    
-    subgraph Domain Backend Modules
-        TenantMiddleware --> IdentityMod[Identity Module]
-        TenantMiddleware --> OrgMod[Organization Module]
-        TenantMiddleware --> WorkoutMod[Workout Module]
-        TenantMiddleware --> NutritionMod[Nutrition Module]
-        TenantMiddleware --> ProgressMod[Progress Module]
-        TenantMiddleware --> AIMod[TRINETRA AI Engine]
-        TenantMiddleware --> BillingMod[Billing Module]
-        TenantMiddleware --> AnalyticsMod[Analytics Module]
-    end
+| Role | Application access |
+| --- | --- |
+| Organization owner | Gym overview, member records, attendance, trainer assignments, member plans, manual dues, exports, notifications, and operational analytics. Direct gym ownership independently grants access. |
+| Trainer | The signed-in trainer’s active assignments and plans for their actively assigned members in the selected gym. |
+| Platform super admin | Gym directory, gym setup and initial owner assignment, and scoped gym operations allowed by the staff API. |
+| Member | A managed gym record. Existing Auth and profile records are preserved. |
 
-    AIMod --> Groq[Groq AI Provider SDK]
-    BillingMod --> Razorpay[Razorpay REST API]
-    
-    IdentityMod --> DB[(Supabase PostgreSQL + RLS)]
-    OrgMod --> DB
-    WorkoutMod --> DB
-    NutritionMod --> DB
-    ProgressMod --> DB
-    AIMod --> DB
-    BillingMod --> DB
-    AnalyticsMod --> DB
-```
+The workspace opens a verified gym based on a staff member’s selection or the server’s default. Switching gyms opens a fresh workspace and changes the role and records to match. Staff sign in with email and password and can request password recovery. The application has no self-service registration page. A valid Auth account alone confers no gym staff access.
 
----
+## Reusable modules
 
-## 2. UNIFIED TECH STACK SPECIFICATION
+- Organizations, member profiles and membership records, trainer assignments, attendance, notifications, and operational analytics remain in their existing backend domains.
+- Exercise catalogs, workout persistence and validation, nutrition records, and progress calculations remain available for later reuse. Public consumer routes are retired.
+- Financial repositories, provider references, and historical ledger data remain preserved. Checkout, subscription routes, financial reports, and provider webhooks are retired in the running application. Protected legacy server code and its dependencies remain outside the active entry point.
 
-### Frontend Stack
-- **Framework**: React 19.0.0 + Vite 6.4.3
-- **Routing**: React Router DOM v7
-- **Styling**: Tailwind CSS v4 + Lucide Icons + Motion (Framer Motion)
-- **Data Management**: TanStack React Query v5 + Axios Client + Supabase JS Client
-- **Single Design System**: `src/design-system` (Tokens, Shell, Primitives)
+## Database dependencies
 
-### Backend Stack
-- **Runtime**: Node.js + TypeScript (executed via `tsx` / compiled via `tsc`)
-- **Server Framework**: Express v4
-- **Security & Logging**: Helmet, CORS, Compression, Pino HTTP Logger, Zod schema validator
-- **Auth Engine**: Supabase Auth (JWT bearer verification)
-- **Integrations**: Groq SDK (`groq-sdk`), Razorpay REST Client
+The gym migrations add tenant-scoped directory and plan-ledger functions, authorization policies, accountless member onboarding, manual fees, export functions, staff-authored member plans, and platform provisioning functions. Staff use the Auth UUID. Members use the gym membership UUID, including members without an Auth account. [Gym backend rollout checklist](reports/GYM-SAAS-DATABASE-READINESS.md)
 
-### Database & Infrastructure
-- **Database Engine**: PostgreSQL 15+ (Hosted on Supabase)
-- **Migrations Directory**: `backend/supabase/migrations/`
-- **Security Layer**: PostgreSQL Row Level Security (RLS)
+Historical AI data is still represented by `ai_memory`, `recommendations`, `ai_conversations`, `ai_messages`, `ai_tool_executions`, `ai_agent_memories`, `ai_usage_analytics`, and `ai_consumer_quotas`. Conversation messages and tool execution records reference conversations. Memory and usage records can reference users and organizations. The historical quota RPC and browser-write boundary migration still reference AI tables. Migrations that introduce intelligence tables also contain fitness data models such as recovery logs, goals, and nutrition. Before proposing any future retirement, review installed foreign keys, functions, policies, grants, and retention requirements in an authorized environment.
 
----
-
-## 3. TARGET FRONTEND ARCHITECTURE (`src/`)
-
-```
-src/
-├── api/                  # Unified Axios HTTP domain callers
-│   ├── httpClient.ts     # Base Axios instance with Bearer token interceptor
-│   ├── authApi.ts        # Auth & Profile calls
-│   ├── workoutApi.ts     # Workout & Exercise calls
-│   ├── nutritionApi.ts   # Nutrition & Water calls
-│   ├── progressApi.ts    # Analytics & Body metrics
-│   ├── coachApi.ts       # TRINETRA AI chat & tool triggers
-│   ├── gymApi.ts         # Gym Owner member & attendance APIs
-│   └── billingApi.ts     # Razorpay checkout & subscription APIs
-├── context/              # Global React Contexts
-│   ├── AuthContext.tsx   # Supabase Auth user session state
-│   └── ThemeContext.tsx  # Dark theme tokens state
-├── design-system/        # CANONICAL SINGLE DESIGN SYSTEM
-│   ├── tokens/           # Colors, typography, spacing, shadows
-│   ├── primitives/       # Button, Card, Input, Modal, Badge, StatRing
-│   └── shell/            # AppShell, TopNav, MobileDock, GymSidebar
-├── views/                # TOP-LEVEL PAGE VIEWS
-│   ├── member/           # HomeView, CoachView, WorkoutView, NutritionView, ProgressView, ProfileView
-│   └── gym/              # OwnerHomeView, MembersView, AttendanceView, TrainersView, BillingView
-├── hooks/                # Custom React Hooks & TanStack Query hooks (NO MOCK FALLBACKS)
-├── lib/                  # Supabase client & utility helpers
-├── router/               # React Router index setup
-└── App.tsx               # Main Application Root
-```
-
----
-
-## 4. TARGET BACKEND ARCHITECTURE (`backend/src/`)
-
-```
-backend/src/
-├── app/                  # Express application setup & static server fallback
-│   ├── app.ts
-│   └── health.ts
-├── config/               # Zod validated environment configuration
-│   └── env.ts
-├── database/             # Supabase database client initialization
-│   └── supabase.ts
-├── errors/               # Custom AppError hierarchy (AuthError, ForbiddenError, NotFoundError)
-│   └── AppError.ts
-├── middleware/           # Core HTTP Middlewares
-│   ├── auth.middleware.ts        # JWT verification (requireAuth, requireAdmin)
-│   ├── rbac.middleware.ts        # Role-Based Access Control checks
-│   ├── tenant.middleware.ts      # Strict database-backed tenant isolation
-│   ├── security.middleware.ts    # Helmet, rate limiting, correlation IDs
-│   └── errorHandler.middleware.ts# Global error catch & JSON formatter
-└── modules/              # DOMAIN-DRIVEN MODULES
-    ├── identity/         # User profiles & preferences
-    ├── organization/     # Multi-tenant gym organizations & locations
-    ├── members/          # Gym member directory & memberships
-    ├── workout/          # Workout plans, active sessions, sets execution
-    ├── nutrition/        # Daily meals, macros, hydration
-    ├── progress/         # Body metrics, 1RM stats, milestones
-    ├── ai/               # TRINETRA Agent Runner, Tool Registry, Prompts
-    ├── billing/          # Razorpay Checkout, Webhooks, Subscriptions
-    ├── attendance/       # QR turnstile check-ins & expected occupancy
-    ├── trainers/         # Trainer capacity & client assignments
-    └── analytics/        # Business KPIs & revenue trends
-```
-
-### Standard Module Design Pattern
-Each domain module within `backend/src/modules/<module-name>/` must strictly follow this internal structure:
-- `routes.ts`: Express router defining endpoints and attaching validation & auth middlewares.
-- `controllers/`: Request handlers parsing input payloads and returning JSON responses.
-- `services/`: Core business logic rules, domain calculations, and workflow coordination.
-- `repositories/`: Database access methods targeting Supabase/PostgreSQL tables.
-- `schemas/`: Zod schemas for input validation (params, query, body).
-- `types/`: TypeScript interfaces and type declarations.
-- `__tests__/`: Unit and integration test suites for the module.
+Express verifies the authenticated staff role and gym selection. Supabase enforces grants, row-level security, and the member and assignment boundaries used by the staff plan functions. The checked-in migration history requires a compatible database baseline. [Rollout and verification status](STRIVA_V2_ROADMAP.md)

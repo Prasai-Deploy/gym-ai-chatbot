@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge } from '../components/Badge';
-import { User, Sparkles, Activity, Clock } from '../icons';
+import { User, Activity, Clock } from '../icons';
 import { cn } from '../tokens';
 
 export interface TrainerHeroProps {
@@ -31,9 +31,6 @@ export const TrainerHero: React.FC<TrainerHeroProps> = React.memo(({
         <div className="flex items-center gap-2">
           <Badge variant="primary" size="sm" icon={<Activity className="w-3.5 h-3.5" />}>
             TRAINER OS COPILOT
-          </Badge>
-          <Badge variant="ai" size="sm" icon={<Sparkles className="w-3.5 h-3.5" />}>
-            TRINETRA COACH ASSIST
           </Badge>
         </div>
 

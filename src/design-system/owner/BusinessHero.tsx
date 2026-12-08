@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge } from '../components/Badge';
-import { CreditCard, Activity, Sparkles, Building } from '../icons';
+import { CreditCard, Activity, Building } from '../icons';
 import { cn } from '../tokens';
 
 export interface BusinessHeroProps {
@@ -35,9 +35,6 @@ export const BusinessHero: React.FC<BusinessHeroProps> = React.memo(({
         <div className="flex items-center gap-2">
           <Badge variant="warning" size="sm" icon={<Building className="w-3.5 h-3.5" />}>
             BUSINESS OS ACTIVE
-          </Badge>
-          <Badge variant="ai" size="sm" icon={<Sparkles className="w-3.5 h-3.5" />}>
-            TRINETRA BUSINESS INTELLIGENCE
           </Badge>
         </div>
 

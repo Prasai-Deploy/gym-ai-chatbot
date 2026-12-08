@@ -31,8 +31,6 @@ export const OwnerDashboardPage: React.FC = () => {
         organizationName={data?.organization?.name || ''}
         primaryLocationName={primaryLocation}
         totalLocations={data?.locations?.length}
-        status={data?.organization?.status}
-        currentOrgId={data?.organization?.id}
       />
 
       {/* 2. Canonical Owner Navigation */}

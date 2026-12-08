@@ -154,7 +154,7 @@ export class AttendanceAnalyticsEngine {
       };
     }
 
-    const uniqueMembers = new Set(attendanceLogs.map((l) => l.user_id)).size;
+    const uniqueMembers = new Set(attendanceLogs.map(log => log.user_id ?? log.member_id)).size;
 
     const fromDate = new Date(period.from).getTime();
     const toDate = new Date(period.to).getTime();

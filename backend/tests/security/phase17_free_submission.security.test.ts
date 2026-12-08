@@ -37,7 +37,7 @@ const organizationBillingRoutes = [
   ['GET', '/financials'],
 ] as const;
 
-function authenticateOrganizationMember(role = 'Gym Manager') {
+function authenticateOrganizationMember(role = 'Organization Owner') {
   const userId = 'fixture-member';
   const organizationId = 'fixture-organization';
   db.auth.getUser.mockResolvedValue({ data: { user: { id: userId } }, error: null });
@@ -46,7 +46,7 @@ function authenticateOrganizationMember(role = 'Gym Manager') {
       throw new Error(`Unexpected storage access in report route: ${table}`);
     }
     const data = table === 'organization_members' ? [{ organization_id: organizationId, user_id: userId, role, status: 'active' }] : [];
-    return { select: () => ({ eq: async () => ({ data, error: null }) }) };
+    return { select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data, error: null }) }) }) }) };
   });
   return organizationId;
 }
@@ -119,18 +119,4 @@ describe('Free submission app routes', () => {
     expect(exportReport).not.toHaveBeenCalled();
   });
 
-  it('keeps the workout catalog authenticated and accessible without a subscription', async () => {
-    expect((await dispatch('GET', '/api/v1/workouts/exercises')).status).toBe(401);
-    expect(db.from).not.toHaveBeenCalled();
-
-    const data = [{ id: 'exercise-a', name: 'Squat' }];
-    db.auth.getUser.mockResolvedValue({ data: { user: { id: 'fixture-member' } }, error: null });
-    db.from.mockReturnValue({ select: () => ({ order: () => ({ limit: async () => ({ data, error: null }) }) }) });
-    expect(await dispatch('GET', '/api/v1/workouts/exercises', 'Bearer fixture-token')).toEqual({
-      status: 200,
-      body: { success: true, data },
-    });
-    expect(db.auth.getUser).toHaveBeenCalledExactlyOnceWith('fixture-token');
-    expect(db.from).toHaveBeenCalledExactlyOnceWith('exercises');
-  });
 });

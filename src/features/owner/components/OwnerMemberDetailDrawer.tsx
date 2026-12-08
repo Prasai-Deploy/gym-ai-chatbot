@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Link, useOutletContext } from 'react-router-dom';
 import { Drawer } from '../../../design-system/components/Drawer';
 import { Badge } from '../../../design-system/components/Badge';
 import { LoadingSkeleton } from '../../../design-system/components/LoadingSkeleton';
 import { useOwnerMemberDetail } from '../hooks/useOwnerMembers';
 import { Shield, Calendar, User, Dumbbell, Activity } from '../../../design-system/icons';
+import { Button } from '../../../design-system/components/Button';
+import { MemberOnboardingForm, MemberRenewal } from '../../../design-system/owner/MemberOnboarding';
+import { MemberPlans } from '../../../design-system/members/MemberPlans';
+import type { StaffWorkspace } from '../hooks/useOwnerAccess';
 
 interface OwnerMemberDetailDrawerProps {
   memberId: string | null;
@@ -17,6 +22,10 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
   onClose,
 }) => {
   const { data: member, isLoading, error } = useOwnerMemberDetail(isOpen ? memberId : null);
+  const workspace = useOutletContext<StaffWorkspace>();
+  const [editing, setEditing] = useState(false);
+  const [plansMemberId, setPlansMemberId] = useState<string | null>(null);
+  const viewingPlans = plansMemberId !== null && plansMemberId === memberId && workspace?.role === 'Organization Owner';
 
   const getInitials = (name: string) => {
     return name
@@ -30,8 +39,8 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
   return (
     <Drawer
       isOpen={isOpen}
-      onClose={onClose}
-      title="Member Profile"
+      onClose={() => { setEditing(false); setPlansMemberId(null); onClose(); }}
+      title={editing ? 'Edit member' : viewingPlans && member ? member.name + ' · Plans' : 'Member Profile'}
       className="bg-[#0B0E14] border-white/[0.08]"
     >
       {isLoading ? (
@@ -53,6 +62,17 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
             {error ? 'Failed to retrieve member details. Please verify your permissions.' : 'Member record could not be found.'}
           </p>
         </div>
+      ) : editing ? (
+        <>
+          <MemberOnboardingForm key={member.id} member={member} onSaved={() => setEditing(false)} />
+          <Button type="button" variant="outline" className="mt-3" onClick={() => setEditing(false)}>Cancel editing</Button>
+        </>
+      ) : viewingPlans ? (
+        <div className="space-y-4">
+          <Button type="button" variant="outline" onClick={() => setPlansMemberId(null)}>Back to member</Button>
+          <MemberPlans key={member.id} memberId={member.id} actorId={workspace.userId}
+            organizationId={workspace.organizationId} />
+        </div>
       ) : (
         <div className="flex flex-col gap-6 font-sans">
           {/* Identity Header */}
@@ -73,6 +93,8 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
                 {member.name}
               </h2>
               <p className="text-xs text-slate-400 truncate">{member.email}</p>
+              {member.phone && <p className="text-xs text-slate-400">{member.phone}</p>}
+              <MemberRenewal date={member.renewalDate} />
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <Badge
                   variant={
@@ -101,6 +123,16 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
               </div>
             </div>
           </div>
+          {member.role === 'Member' && (
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit member</Button>
+              <Link to={`/owner/fees?member=${encodeURIComponent(member.id)}`}
+                className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 px-3 text-sm text-white hover:bg-slate-800">View fees</Link>
+              {workspace?.role === 'Organization Owner' && (
+                <Button type="button" variant="outline" onClick={() => setPlansMemberId(member.id)}>Workout and diet plans</Button>
+              )}
+            </div>
+          )}
 
           {/* Section 1: Membership & Access */}
           <div className="flex flex-col gap-3">
@@ -188,7 +220,7 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
           <div className="p-3.5 rounded-2xl bg-slate-900/40 border border-white/[0.04] flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed">
             <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <span>
-              <strong>STRIVA Privacy Boundary:</strong> Passwords, payment secrets, and private TRINETRA AI conversations are strictly protected and never accessible to facility staff.
+              <strong>Member privacy.</strong> This workspace shows gym records for this organization.
             </span>
           </div>
         </div>

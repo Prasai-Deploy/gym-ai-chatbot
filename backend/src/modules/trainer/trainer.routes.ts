@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
 import { tenantMiddleware } from '@middleware/tenant.middleware';
-import { requireRoles } from '@middleware/rbac.middleware';
+import { OWNER_WORKSPACE_ROLES, STAFF_WORKSPACE_ROLES, requireRoles } from '@middleware/rbac.middleware';
 import {
   getTrainers,
   getTrainerDetail,
@@ -14,30 +14,28 @@ export const trainerRouter = Router();
 trainerRouter.use(requireAuth);
 trainerRouter.use(tenantMiddleware);
 
-// 1. Trainer Roster (Owners, Managers, and Trainers)
+// Owners and platform administrators can view the gym's trainer roster.
 trainerRouter.get(
   '/',
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Trainer']),
+  requireRoles(OWNER_WORKSPACE_ROLES),
   getTrainers
 );
 
-// 2. Trainer Detail & Assignments (Owners, Managers, and Trainer inspecting self)
+// A trainer can view only their own assignments.
 trainerRouter.get(
   '/:trainerUserId',
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Trainer']),
+  requireRoles(STAFF_WORKSPACE_ROLES),
   getTrainerDetail
 );
 
-// 3. Assign Member to Trainer (Owners, Managers, and Super Admin)
 trainerRouter.post(
   '/assignments',
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
+  requireRoles(OWNER_WORKSPACE_ROLES),
   assignMember
 );
 
-// 4. Remove / Reassign Assignment (Owners, Managers, and Super Admin)
 trainerRouter.delete(
   '/assignments/:assignmentId',
-  requireRoles(['Platform Super Admin', 'Organization Owner', 'Gym Manager']),
+  requireRoles(OWNER_WORKSPACE_ROLES),
   removeAssignment
 );

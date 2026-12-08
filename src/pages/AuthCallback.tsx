@@ -1,14 +1,20 @@
 import React, { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { consumeAuthReturn } from '../lib/authReturn';
 
 export function AuthCallback() {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const recovery = new URLSearchParams(search).get('flow') === 'recovery';
   const { rehydrate } = useAuth();
 
   useEffect(() => {
+    if (!recovery) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
     let isMounted = true;
     let authSubscription: { unsubscribe(): void } | undefined;
     let timeout: number | undefined;
@@ -20,7 +26,7 @@ export function AuthCallback() {
       window.clearTimeout(timeout);
       authSubscription?.unsubscribe();
       const user = await rehydrate();
-      if (isMounted) navigate(user ? (new URLSearchParams(window.location.search).get('flow') === 'recovery' ? '/login?recovery=1' : consumeAuthReturn()) : '/login', { replace: true });
+      if (isMounted) navigate(user ? '/login?recovery=1' : '/login', { replace: true });
     };
 
     const handleCallback = async () => {
@@ -57,7 +63,7 @@ export function AuthCallback() {
       window.clearTimeout(timeout);
       authSubscription?.unsubscribe();
     };
-  }, [navigate, rehydrate]);
+  }, [navigate, recovery, rehydrate]);
 
   return (
     <div className="min-h-screen bg-[#050608] flex flex-col items-center justify-center gap-3 select-none">

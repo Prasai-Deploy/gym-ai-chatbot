@@ -59,7 +59,7 @@ export const visualColors = {
 
   // AI Intelligence Accent
   ai: {
-    DEFAULT: '#6366F1', // TRINETRA AI Indigo / Violet (AI surfaces)
+    DEFAULT: '#6366F1',
     hover: '#4F46E5',
     active: '#4338CA',
     subtle: 'rgba(99, 102, 241, 0.10)',

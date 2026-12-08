@@ -33,6 +33,20 @@ app.use([
   next(new PublicAppError('BILLING_RETIRED', 'Billing is unavailable in this edition of STRIVA.', 410));
 });
 
+app.use(['/api/v1/ai', '/api/v1/coach', '/api/v1/intelligence', '/api/v1/organizations/current/advisor'], (_req, _res, next) => {
+  next(new PublicAppError('AI_RETIRED', 'This feature has been retired.', 410));
+});
+app.post('/api/v1/integrations/webhook/:provider', (_req, _res, next) => {
+  next(new PublicAppError('WEARABLE_WEBHOOK_DISABLED', 'Wearable webhooks are unavailable.', 410));
+});
+app.use([
+  '/api/v1/identity/me', '/api/v1/identity/profile', '/api/v1/identity/demo',
+  '/api/v1/exercises', '/api/v1/workouts', '/api/v1/nutrition', '/api/v1/progress', '/api/v1/integrations',
+  '/api/v1/admin/membership-plans', '/api/v1/admin/assign-plan',
+], (_req, _res, next) => {
+  next(new PublicAppError('CONSUMER_APP_RETIRED', 'This feature has been retired.', 410));
+});
+
 // Parsing & Compression
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -53,46 +67,23 @@ if (process.env.NODE_ENV !== 'test') {
 app.use('/health', healthRouter);
 app.use('/api/v1/health', healthRouter);
 
-// OAuth Direct Fallback Endpoints
-app.get('/auth/google', (req, res) => {
-  const supabaseUrl = process.env.SUPABASE_URL || 'https://ymrblyiwohvxptiqjfsi.supabase.co';
-  const appUrl = process.env.APP_URL ? process.env.APP_URL.replace(/\/$/, '') : `${req.protocol}://${req.get('host')}`;
-  const redirectUrl = `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(`${appUrl}/auth/callback`)}`;
-  res.redirect(redirectUrl);
-});
-
-app.get('/auth/google/callback', (req, res) => {
-  const appUrl = process.env.APP_URL ? process.env.APP_URL.replace(/\/$/, '') : `${req.protocol}://${req.get('host')}`;
-  res.redirect(`${appUrl}/auth/callback`);
-});
-
 import { identityRouter } from '../modules/identity/routes';
-import { exerciseRouter, adminExerciseRouter } from '../modules/exercise/routes';
-import { workoutRouter, adminWorkoutRouter } from '../modules/workout/routes';
-import { progressRouter } from '../modules/progress/routes';
-import { intelligenceRouter } from '../modules/intelligence/routes';
-import { aiRouter } from '../modules/ai/routes';
+import { adminExerciseRouter } from '../modules/exercise/routes';
+import { adminWorkoutRouter } from '../modules/workout/routes';
 import { adminRouter } from '../modules/admin/routes';
+import { platformRouter } from '../modules/admin/platform.routes';
 import { organizationRouter } from '../modules/organization';
-import { integrationRouter } from '../modules/integrations';
 import { analyticsRouter } from '../modules/analytics';
-import { nutritionRouter } from '../modules/nutrition/routes';
 import { attendanceRouter } from '../modules/attendance';
 import { trainerRouter } from '../modules/trainer';
 
 // Domain Routes
 app.use('/api/v1/identity', identityRouter);
-app.use('/api/v1/exercises', exerciseRouter);
 app.use('/api/v1/admin/exercises', adminExerciseRouter);
-app.use('/api/v1/workouts', workoutRouter);
 app.use('/api/v1/admin/workouts', adminWorkoutRouter);
-app.use('/api/v1/nutrition', nutritionRouter);
-app.use('/api/v1/progress', progressRouter);
-app.use('/api/v1/intelligence', intelligenceRouter);
-app.use('/api/v1/ai', aiRouter);
 app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/platform', platformRouter);
 app.use('/api/v1/organizations', organizationRouter);
-app.use('/api/v1/integrations', integrationRouter);
 app.use('/api/v1/analytics', analyticsRouter);
 app.use('/api/v1/attendance', attendanceRouter);
 app.use('/api/v1/trainers', trainerRouter);
@@ -122,12 +113,8 @@ if (process.env.NODE_ENV === 'production' || distExists || indexExists) {
   app.use(express.static(clientDistPath));
   app.get('*', (req, res, next) => {
     const normalizedPath = req.path.replace(/\/$/, '') || '/';
-    // Bypass SPA fallback strictly for backend API paths and server-side OAuth endpoints
-    if (
-      normalizedPath.startsWith('/api') ||
-      normalizedPath === '/auth/google' ||
-      normalizedPath === '/auth/google/callback'
-    ) {
+    const unknownAuthPath = normalizedPath.startsWith('/auth/') && normalizedPath !== '/auth/callback';
+    if (normalizedPath.startsWith('/api') || unknownAuthPath) {
       return next();
     }
     res.sendFile(path.join(clientDistPath, 'index.html'));

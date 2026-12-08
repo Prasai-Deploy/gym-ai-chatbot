@@ -55,16 +55,9 @@ export * from './components/Table';
 export * as atoms from './atoms';
 export * as molecules from './molecules';
 export * as organisms from './organisms';
-export * as navigation from './navigation';
 
 // Application Shell & Layout
 export * from './shell';
-
-// Dashboard Experience
-export * from './dashboard';
-
-// AI Coach Experience
-export * from './coach';
 
 // Workout Execution Experience
 export * from './workout';
@@ -74,9 +67,6 @@ export * from './nutrition';
 
 // Progress & Analytics Experience
 export * from './progress';
-
-// Profile Experience
-export * from './profile';
 
 // Gym Owner SaaS Operating System
 export * from './owner';
@@ -89,6 +79,3 @@ export * from './members';
 
 // Attendance & Access Control System
 export * from './attendance';
-
-// Membership & Billing Revenue OS
-export * from './billing';

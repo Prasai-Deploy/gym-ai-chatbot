@@ -126,7 +126,21 @@ export interface AnalyticsQueryParams {
   to?: string;
 }
 
+export type GymExportDataset = 'members' | 'attendance' | 'trainer-assignments' | 'fees';
+
 export const analyticsApi = {
+  exportGymRecords: async (dataset: GymExportDataset, params?: { from: string; to: string }): Promise<Blob> => {
+    try {
+      return await httpClient.get<Blob, Blob>(`/organizations/current/exports/${dataset}`, { params, responseType: 'blob' });
+    } catch (error) {
+      const response = (error as { response?: { data?: unknown } })?.response?.data;
+      if (response instanceof Blob && response.type.includes('json')) {
+        const body = await response.text().then(value => JSON.parse(value)).catch(() => null);
+        if (typeof body?.error?.message === 'string') throw new Error(body.error.message);
+      }
+      throw error;
+    }
+  },
   /**
    * Retrieves unified Gym Owner Analytics telemetry.
    */

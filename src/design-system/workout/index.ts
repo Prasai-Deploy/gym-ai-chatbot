@@ -20,6 +20,4 @@ export * from './WorkoutStats';
 export * from './WorkoutControls';
 export * from './WorkoutTimeline';
 export * from './WorkoutMetrics';
-export * from './CelebrationModal';
 export * from './WorkoutSummary';
-export * from './WorkoutLayout';

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Search, UserCheck, AlertCircle, Loader2, CheckCircle2, UserPlus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { attendanceApi } from '../../../api/attendanceApi';
+import { attendanceApi, type AttendanceMember } from '../../../api/attendanceApi';
 import { useCheckInMember } from '../hooks/useOwnerAttendance';
 
 interface AttendanceCheckInSearchProps {
@@ -10,7 +10,7 @@ interface AttendanceCheckInSearchProps {
 
 export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = ({ onCheckInSuccess }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedMember, setSelectedMember] = useState<{ id: string; userId: string; name: string; email: string; avatarUrl: string | null; status: string } | null>(null);
+  const [selectedMember, setSelectedMember] = useState<AttendanceMember | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
   // Search members from canonical attendance API
@@ -23,16 +23,16 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
 
   const checkInMutation = useCheckInMember();
 
-  const handleSelectMember = (member: { id: string; userId: string; name: string; email: string; avatarUrl: string | null; status: string }) => {
+  const handleSelectMember = (member: AttendanceMember) => {
     setSelectedMember(member);
     setFeedback(null);
   };
 
-  const handlePerformCheckIn = async (memberToLog: { id: string; userId: string; name: string; email: string }) => {
+  const handlePerformCheckIn = async (memberToLog: AttendanceMember) => {
     setFeedback(null);
     try {
       await checkInMutation.mutateAsync({
-        userId: memberToLog.userId,
+        memberId: memberToLog.id,
       });
 
       setFeedback({

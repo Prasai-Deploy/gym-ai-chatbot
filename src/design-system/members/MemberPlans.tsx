@@ -1,0 +1,139 @@
+import { useId, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { memberPlansApi, type MemberPlan, type MemberPlanDraft, type MemberPlanKind } from '../../api/memberPlansApi';
+import { Button } from '../components/Button';
+
+const kinds = ['workout', 'diet'] as const;
+const labels = { workout: 'Workout plan', diet: 'Diet plan' };
+const prompts = {
+  workout: 'Include training days, exercises, sets, reps and rest.',
+  diet: 'Include meals, portions and any food preferences discussed with the member.',
+};
+const field = 'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white focus-visible:outline focus-visible:outline-orange-400';
+
+function PlanEditor({ kind, plan, save }: {
+  kind: MemberPlanKind;
+  plan?: MemberPlan;
+  save: (draft: MemberPlanDraft) => Promise<void>;
+}) {
+  const heading = useId();
+  const hint = useId();
+  const [draft, setDraft] = useState<MemberPlanDraft | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const stale = draft !== null && draft.expectedRevision !== (plan?.revision ?? 0);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || pending || stale) return;
+    const title = draft.title.trim();
+    const instructions = draft.instructions.trim();
+    if (!title || !instructions) {
+      setError('Enter a plan title and instructions.');
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      await save({ ...draft, title, instructions });
+      setDraft(null);
+      setSaved(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save the plan. Try again.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function edit() {
+    setDraft({ title: plan?.title ?? '', instructions: plan?.instructions ?? '', expectedRevision: plan?.revision ?? 0 });
+    setError(null);
+    setSaved(false);
+  }
+
+  return (
+    <section aria-labelledby={heading} className="min-w-0 space-y-3 rounded-lg border border-slate-800 p-3 sm:p-4">
+      <h3 id={heading} className="font-semibold text-white">{labels[kind]}</h3>
+      {saved && <p role="status" className="text-sm text-emerald-300">Plan saved.</p>}
+      {draft ? (
+        <form onSubmit={submit} aria-labelledby={heading} className="space-y-3 text-sm">
+          <label className="block">
+            Plan title
+            <input className={field} value={draft.title} required maxLength={100} disabled={pending}
+              onChange={event => setDraft({ ...draft, title: event.target.value })} />
+          </label>
+          <label className="block">
+            Instructions
+            <textarea className={field} value={draft.instructions} required maxLength={6000} rows={7}
+              aria-describedby={hint} disabled={pending}
+              onChange={event => setDraft({ ...draft, instructions: event.target.value })} />
+          </label>
+          <p id={hint} className="text-slate-400">{prompts[kind]}</p>
+          {stale && <p role="alert" className="text-amber-300">A newer version has been saved. Copy your draft if needed, then close it to review the saved plan.</p>}
+          {error && !stale && <p role="alert" className="text-rose-300">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={pending || stale}>{pending ? 'Saving…' : 'Save plan'}</Button>
+            <Button type="button" variant="outline" disabled={pending} onClick={() => setDraft(null)}>
+              {stale ? 'Close draft and review saved plan' : 'Cancel'}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {plan ? (
+            <>
+              <p className="break-words text-sm font-semibold">{plan.title}</p>
+              <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{plan.instructions}</p>
+              <p className="text-xs text-slate-400">Revision {plan.revision} · Updated <time dateTime={plan.updatedAt}>
+                {new Date(plan.updatedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+              </time></p>
+            </>
+          ) : <p className="text-sm text-slate-400">No {labels[kind].toLowerCase()} saved.</p>}
+          <Button type="button" variant="outline" onClick={edit}>{plan ? 'Edit ' : 'Add '}{labels[kind].toLowerCase()}</Button>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function MemberPlans({ memberId, actorId, organizationId }: {
+  memberId: string;
+  actorId: string;
+  organizationId: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const key = ['staff', 'member-plans', actorId, organizationId, memberId] as const;
+  const plans = useQuery({
+    queryKey: key,
+    queryFn: async () => (await memberPlansApi.list(memberId)).data,
+    retry: false,
+  });
+  if (plans.isPending) return <p role="status" className="text-sm text-slate-400">Loading plans…</p>;
+  if (plans.isError) return (
+    <div className="space-y-2">
+      <p role="alert" className="text-sm text-rose-300">{plans.error.message}</p>
+      <Button type="button" variant="outline" onClick={() => void plans.refetch()}>Retry</Button>
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      {kinds.map(kind => (
+        <PlanEditor key={kind} kind={kind} plan={plans.data.find(plan => plan.kind === kind)}
+          save={async draft => {
+            try {
+              const { data } = await memberPlansApi.save(memberId, kind, draft);
+              await queryClient.cancelQueries({ queryKey: key });
+              queryClient.setQueryData<MemberPlan[]>(key, previous => [
+                ...(previous ?? []).filter(plan => plan.kind !== kind), data,
+              ]);
+            } catch (error) {
+              if ([404, 409].includes((error as { status?: number })?.status ?? 0)) await plans.refetch();
+              throw error;
+            }
+          }} />
+      ))}
+    </div>
+  );
+}

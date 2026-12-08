@@ -30,7 +30,8 @@ export interface TrainerDetailView {
 
 export interface TrainerAssignedMember {
   assignmentId: string;
-  memberUserId: string;
+  memberId?: string;
+  memberUserId: string | null;
   name: string;
   email: string;
   avatarUrl: string | null;
@@ -40,14 +41,16 @@ export interface TrainerAssignedMember {
 
 export interface AssignMemberDTO {
   trainerUserId: string;
-  memberUserId: string;
+  memberUserId?: string;
+  memberId?: string;
 }
 
 export interface TrainerMemberAssignmentRecord {
   id: string;
   organization_id: string;
   trainer_user_id: string;
-  member_user_id: string;
+  member_user_id: string | null;
+  member_id?: string | null;
   status: 'active' | 'inactive' | 'paused';
   assigned_at: string;
   created_at: string;

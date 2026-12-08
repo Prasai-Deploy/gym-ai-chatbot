@@ -18,7 +18,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[STRIVA Member Shell] ErrorBoundary caught error:', error, errorInfo);
+    console.error('[STRIVA Workspace] ErrorBoundary caught error:', error, errorInfo);
   }
 
   private handleRetry = () => {
@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   private handleReturnHome = () => {
     this.setState({ hasError: false });
-    window.location.href = '/v3/dashboard';
+    window.location.href = '/owner';
   };
 
   public render() {

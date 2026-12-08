@@ -10,6 +10,7 @@ import { MemberAnalyticsCard } from '../components/analytics/MemberAnalyticsCard
 import { AttendanceAnalyticsCard } from '../components/analytics/AttendanceAnalyticsCard';
 import { TrainerAnalyticsCard } from '../components/analytics/TrainerAnalyticsCard';
 import { RetentionAnalyticsCard } from '../components/analytics/RetentionAnalyticsCard';
+import { GymExportPanel } from '../../../design-system/owner/GymExportPanel';
 
 export const OwnerAnalyticsPage: React.FC = () => {
   const [window, setWindow] = useState<TimeWindow>('30d');
@@ -45,8 +46,6 @@ export const OwnerAnalyticsPage: React.FC = () => {
         organizationName={overviewData?.organization?.name || 'Facility'}
         primaryLocationName={primaryLocation}
         totalLocations={overviewData?.locations?.length}
-        status={overviewData?.organization?.status}
-        currentOrgId={overviewData?.organization?.id}
       />
 
       {/* 2. Canonical Owner Navigation */}
@@ -81,6 +80,8 @@ export const OwnerAnalyticsPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        <GymExportPanel />
 
         {/* Bounded Time Window Selector */}
         <AnalyticsTimeWindowSelector

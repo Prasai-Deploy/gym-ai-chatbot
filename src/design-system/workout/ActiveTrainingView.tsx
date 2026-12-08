@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Button } from '../components/Button';
 import { Progress } from '../components/Progress';
-import { Minus, Plus, Check, ChevronLeft, ChevronRight, Bot, Sparkles, AlertCircle } from '../icons';
+import { Minus, Plus, Check, ChevronLeft, ChevronRight, AlertCircle } from '../icons';
 import { SetData } from './SetRow';
 import { cn } from '../tokens';
 
@@ -26,7 +26,6 @@ export interface ActiveTrainingViewProps {
   onPrevExercise?: () => void;
   onNextExercise?: () => void;
   onFinishWorkout?: () => void;
-  onAskTrinetra?: () => void;
   hasPrevExercise: boolean;
   hasNextExercise: boolean;
   className?: string;
@@ -52,7 +51,6 @@ export const ActiveTrainingView: React.FC<ActiveTrainingViewProps> = React.memo(
   onPrevExercise,
   onNextExercise,
   onFinishWorkout,
-  onAskTrinetra,
   hasPrevExercise,
   hasNextExercise,
   className,
@@ -179,22 +177,7 @@ export const ActiveTrainingView: React.FC<ActiveTrainingViewProps> = React.memo(
         </Button>
       </div>
 
-      {/* 4. Contextual TRINETRA Guidance Prompt */}
-      {onAskTrinetra && (
-        <button
-          type="button"
-          onClick={onAskTrinetra}
-          className="flex items-center justify-between p-3.5 min-h-[44px] rounded-xl bg-indigo-500/[0.06] border border-indigo-500/20 hover:border-indigo-500/35 text-xs text-indigo-300 transition-all select-none group cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <Bot className="w-4 h-4 text-indigo-400 group-hover:scale-105 transition-transform" />
-            <span className="font-medium text-slate-300">Need form or pacing guidance?</span>
-          </div>
-          <span className="font-bold text-indigo-400 group-hover:text-indigo-300">Ask TRINETRA →</span>
-        </button>
-      )}
-
-      {/* 5. Exercise Navigation Controls */}
+      {/* Exercise navigation controls */}
       <div className="flex items-center justify-between pt-2">
         {hasPrevExercise ? (
           <Button

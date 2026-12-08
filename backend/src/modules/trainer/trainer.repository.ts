@@ -1,5 +1,6 @@
 import { supabase as defaultSupabase } from '@database/supabase';
 import { SupabaseClient } from '@supabase/supabase-js';
+import { ConflictError, DatabaseError, ForbiddenError, PublicAppError } from '@errors/AppError';
 import {
   TrainerListItem,
   TrainerDetailView,
@@ -9,6 +10,20 @@ import {
 
 export class TrainerRepository {
   constructor(private readonly supabase: SupabaseClient = defaultSupabase) {}
+
+  async assignGymMember(orgId: string, trainerId: string, memberId?: string, legacyUserId?: string) {
+    const { data, error } = await this.supabase.rpc('assign_gym_member_trainer', {
+      p_org: orgId, p_trainer: trainerId, p_member: memberId ?? null, p_user: legacyUserId ?? null,
+    });
+    if (error?.code === 'PGRST202' && !memberId) return null;
+    if (error?.code === 'PGRST202') {
+      throw new PublicAppError('GYM_ONBOARDING_UPGRADE_REQUIRED', 'Trainer assignments are unavailable while the database is upgraded.', 503, true);
+    }
+    if (error?.code === '23505') throw new ConflictError('Member is already actively assigned to this trainer');
+    if (error?.code === 'P0002' || error?.code === '42501') throw new ForbiddenError('Member or trainer is unavailable in this gym.');
+    if (error || !data) throw new DatabaseError('Unable to assign the trainer.');
+    return data as TrainerMemberAssignmentRecord;
+  }
 
   /**
    * Retrieves all trainers for an organization with their active assigned member counts
@@ -101,42 +116,9 @@ export class TrainerRepository {
       .eq('id', trainerUserId)
       .single();
 
-    // Fetch active assigned members for this trainer
-    const { data: assignments } = await this.supabase
-      .from('trainer_member_assignments')
-      .select('id, member_user_id, status, assigned_at')
-      .eq('organization_id', orgId)
-      .eq('trainer_user_id', trainerUserId)
-      .eq('status', 'active')
-      .order('assigned_at', { ascending: false });
-
-    const assignedMembers: TrainerAssignedMember[] = [];
-
-    if (assignments && assignments.length > 0) {
-      const memberUserIds = assignments.map((a: any) => a.member_user_id);
-      const { data: memberProfiles } = await this.supabase
-        .from('profiles')
-        .select('id, full_name, email, avatar_url')
-        .in('id', memberUserIds);
-
-      const memberProfileMap = new Map<string, any>();
-      if (memberProfiles) {
-        memberProfiles.forEach((mp: any) => memberProfileMap.set(mp.id, mp));
-      }
-
-      for (const a of assignments) {
-        const mp = memberProfileMap.get(a.member_user_id);
-        assignedMembers.push({
-          assignmentId: a.id,
-          memberUserId: a.member_user_id,
-          name: mp?.full_name || 'Member',
-          email: mp?.email || '',
-          avatarUrl: mp?.avatar_url || null,
-          status: a.status,
-          assignedAt: a.assigned_at,
-        });
-      }
-    }
+    const roster = await this.supabase.rpc('read_gym_trainer_roster', { p_org: orgId, p_trainer: trainerUserId });
+    if (roster.error && roster.error.code !== 'PGRST202') throw new DatabaseError('Unable to load trainer assignments');
+    const assignedMembers = roster.error ? await this.readLegacyRoster(orgId, trainerUserId) : roster.data as TrainerAssignedMember[];
 
     return {
       id: member.id,
@@ -155,6 +137,58 @@ export class TrainerRepository {
     };
   }
 
+  private async readLegacyRoster(orgId: string, trainerUserId: string): Promise<TrainerAssignedMember[]> {
+    const { data: assignments, error: assignmentError } = await this.supabase
+      .from('trainer_member_assignments')
+      .select('id, member_user_id, status, assigned_at')
+      .eq('organization_id', orgId)
+      .eq('trainer_user_id', trainerUserId)
+      .eq('status', 'active')
+      .order('assigned_at', { ascending: false });
+    if (assignmentError) throw new DatabaseError('Unable to load trainer assignments');
+
+    const assignedMembers: TrainerAssignedMember[] = [];
+
+    if (assignments && assignments.length > 0) {
+      const memberUserIds = assignments.map((a: any) => a.member_user_id);
+      const { data: linkedMembers, error: membershipError } = await this.supabase
+        .from('organization_members')
+        .select('user_id')
+        .eq('organization_id', orgId)
+        .eq('role', 'Member')
+        .in('user_id', memberUserIds);
+      if (membershipError) throw new DatabaseError('Unable to load assigned members');
+      const verifiedIds = new Set((linkedMembers ?? []).map(member => member.user_id));
+
+      const { data: memberProfiles, error: profileError } = verifiedIds.size ? await this.supabase
+        .from('profiles')
+        .select('id, full_name, email, avatar_url')
+        .in('id', [...verifiedIds]) : { data: [], error: null };
+      if (profileError) throw new DatabaseError('Unable to load assigned member profiles');
+
+      const memberProfileMap = new Map<string, any>();
+      if (memberProfiles) {
+        memberProfiles.forEach((mp: any) => memberProfileMap.set(mp.id, mp));
+      }
+
+      for (const a of assignments) {
+        if (!verifiedIds.has(a.member_user_id)) continue;
+        const mp = memberProfileMap.get(a.member_user_id);
+        assignedMembers.push({
+          assignmentId: a.id,
+          memberUserId: a.member_user_id,
+          name: mp?.full_name || 'Member',
+          email: mp?.email || '',
+          avatarUrl: mp?.avatar_url || null,
+          status: a.status,
+          assignedAt: a.assigned_at,
+        });
+      }
+    }
+
+    return assignedMembers;
+  }
+
   /**
    * Verifies if a user is an active trainer in this organization
    */
@@ -165,6 +199,7 @@ export class TrainerRepository {
       .eq('organization_id', orgId)
       .eq('user_id', userId)
       .eq('role', 'Trainer')
+      .eq('status', 'active')
       .single();
 
     return !!data;
