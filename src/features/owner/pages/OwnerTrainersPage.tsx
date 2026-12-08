@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Search, Dumbbell, Users, Eye, AlertCircle, RefreshCw, Loader2, UserPlus, AlertTriangle } from 'lucide-react';
-import { useOwnerTrainers, useTrainerDetail } from '../hooks/useOwnerTrainers';
-import { useOwnerAnalytics } from '../hooks/useOwnerAnalytics';
+import { isTrainerAccessDenied, useOwnerTrainers, useTrainerDetail } from '../hooks/useOwnerTrainers';
 import { TrainerDetailDrawer } from '../components/TrainerDetailDrawer';
 import { AssignMemberForm } from '../components/AssignMemberForm';
 import { TrainerListItem } from '../../../api/trainerApi';
@@ -14,14 +13,10 @@ export const OwnerTrainersPage: React.FC = () => {
   const trainerTrigger = useRef<HTMLButtonElement>(null);
 
 
-  // Load analytics to see unassigned members count
-  const { data: analyticsData } = useOwnerAnalytics('30d');
-
-  // Load trainers roster
-  const { data: trainers, isLoading, isError, error, refetch, isFetching } = useOwnerTrainers(searchTerm);
+  const { data: roster, isLoading, isError, error, refetch, isFetching } = useOwnerTrainers();
 
   // Load selected trainer details when drawer is open
-  const { data: trainerDetail, isLoading: isLoadingDetail, isError: isDetailError, refetch: refetchDetail } = useTrainerDetail(
+  const { data: trainerDetail, isLoading: isLoadingDetail, isError: isDetailError, error: detailError, refetch: refetchDetail } = useTrainerDetail(
     selectedTrainerUserId
   );
 
@@ -30,9 +25,16 @@ export const OwnerTrainersPage: React.FC = () => {
     setIsDetailDrawerOpen(true);
   };
 
-  const trainerList = trainers || [];
-  const totalAssignedClients = trainerList.reduce((acc, t) => acc + (t.assignedMemberCount || 0), 0);
-  const unassignedCount = analyticsData?.trainers?.unassignedMembers ?? 0;
+  const accessDenied = isTrainerAccessDenied(error);
+  const detailDenied = accessDenied || isTrainerAccessDenied(detailError);
+  const visibleRoster = accessDenied ? undefined : roster;
+  const query = searchTerm.trim().toLowerCase();
+  const trainerList = (visibleRoster?.data ?? []).filter(trainer =>
+    trainer.name.toLowerCase().includes(query) || trainer.email.toLowerCase().includes(query));
+  const summary = visibleRoster?.summary;
+  const unassignedCount = summary?.unassignedMembers;
+  const hasUnassignedMembers = unassignedCount !== undefined && unassignedCount > 0;
+  const availableTrainer = trainerList.find(trainer => trainer.status === 'active');
 
   return (
     <div className="min-w-0">
@@ -76,8 +78,8 @@ export const OwnerTrainersPage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-staff-muted">Trainers on Staff</p>
               <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-3xl font-extrabold text-staff-text">{trainerList.length}</span>
-                <span className="text-xs text-staff-info font-medium">active trainers</span>
+                <span className="text-3xl font-extrabold text-staff-text">{summary?.activeTrainers ?? '—'}</span>
+                <span className="text-xs text-staff-info font-medium">active{summary ? ` of ${summary.registeredTrainers} registered` : ''}</span>
               </div>
             </div>
             <div className="w-12 h-12 rounded-xl bg-staff-info/10 border border-staff-info/25 flex items-center justify-center text-staff-info shrink-0">
@@ -89,7 +91,7 @@ export const OwnerTrainersPage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-staff-muted">Active Client Assignments</p>
               <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-3xl font-extrabold text-staff-text">{totalAssignedClients}</span>
+                <span className="text-3xl font-extrabold text-staff-text">{summary?.assignedMembers ?? '—'}</span>
                 <span className="text-xs text-staff-positive font-medium">members coached</span>
               </div>
             </div>
@@ -99,19 +101,19 @@ export const OwnerTrainersPage: React.FC = () => {
           </div>
 
           <div className={`bg-staff-surface border rounded-2xl p-5 flex items-center justify-between ${
-            unassignedCount > 0 ? 'border-staff-warning/25 bg-staff-warning/10' : 'border-staff-line'
+            hasUnassignedMembers ? 'border-staff-warning/25 bg-staff-warning/10' : 'border-staff-line'
           }`}>
             <div>
               <p className="text-xs font-semibold text-staff-muted">Unassigned Members</p>
               <div className="flex items-baseline gap-2 mt-1">
-                <span className={`text-3xl font-extrabold ${unassignedCount > 0 ? 'text-staff-warning' : 'text-staff-text'}`}>
-                  {unassignedCount}
+                <span className={`text-3xl font-extrabold ${hasUnassignedMembers ? 'text-staff-warning' : 'text-staff-text'}`}>
+                  {unassignedCount ?? '—'}
                 </span>
                 <span className="text-xs text-staff-muted font-medium">awaiting trainer</span>
               </div>
             </div>
             <div className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${
-              unassignedCount > 0
+              hasUnassignedMembers
                 ? 'bg-staff-warning/10 border-staff-warning/25 text-staff-warning'
                 : 'bg-staff-subtle border-staff-line text-staff-muted'
             }`}>
@@ -121,7 +123,7 @@ export const OwnerTrainersPage: React.FC = () => {
         </div>
 
         {/* Unassigned Warning Banner if applicable */}
-        {unassignedCount > 0 && (
+        {hasUnassignedMembers && !isError && (
           <div className="p-4 sm:p-5 rounded-2xl bg-staff-warning/10 border border-staff-warning/25 text-staff-warning flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <AlertTriangle className="w-5 h-5 text-staff-warning shrink-0" />
@@ -134,17 +136,18 @@ export const OwnerTrainersPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            {trainerList.length > 0 && (
+            {availableTrainer && (
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedTrainerUserId(trainerList[0].userId);
+                onClick={event => {
+                  trainerTrigger.current = event.currentTarget;
+                  handleViewTrainer(availableTrainer);
                   setIsAssignModalOpen(true);
                 }}
                 className="min-h-[44px] px-4 py-2 bg-staff-warning/10 hover:bg-staff-warning/10 text-staff-text text-xs font-bold rounded-xl transition-all flex items-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>Assign to {trainerList[0].name.split(' ')[0]}</span>
+                <span>Assign to {availableTrainer.name.split(' ')[0]}</span>
               </button>
             )}
           </div>
@@ -169,9 +172,9 @@ export const OwnerTrainersPage: React.FC = () => {
             />
           </div>
 
-          <div className="text-xs font-semibold text-staff-muted">
-            {trainerList.length} {trainerList.length === 1 ? 'trainer' : 'trainers'} registered
-          </div>
+          {visibleRoster && <div className="text-xs font-semibold text-staff-muted">
+            {trainerList.length} {trainerList.length === 1 ? 'trainer' : 'trainers'} {query ? 'found' : 'registered'}
+          </div>}
         </div>
 
         {/* Error Alert */}
@@ -182,13 +185,14 @@ export const OwnerTrainersPage: React.FC = () => {
               <div>
                 <p className="font-semibold text-xs">Failed to load trainer roster</p>
                 <p className="text-xs text-staff-danger mt-0.5">
-                  {(error as any)?.message || 'An unexpected error occurred while fetching trainer data.'}
+                  {visibleRoster ? 'Showing the last loaded roster and counts.' : accessDenied ? 'Your access to this roster is unavailable.' : 'Try again to load the roster and assignment counts.'}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => refetch()}
+              disabled={isFetching}
               className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-staff-danger/10 hover:bg-staff-danger/10 text-staff-text text-xs font-bold transition-colors cursor-pointer"
             >
               Retry
@@ -202,12 +206,12 @@ export const OwnerTrainersPage: React.FC = () => {
             <Loader2 className="w-5 h-5 animate-spin text-staff-accent-text" />
             <span>Loading trainer roster...</span>
           </div>
-        ) : trainerList.length === 0 ? (
+        ) : !visibleRoster ? null : trainerList.length === 0 ? (
           <div className="border border-dashed border-staff-line rounded-2xl p-12 text-center">
             <Dumbbell className="w-10 h-10 text-staff-muted mx-auto mb-2" />
-            <h3 className="text-sm font-semibold text-staff-muted">No trainers registered in this organization</h3>
+            <h3 className="text-sm font-semibold text-staff-muted">{visibleRoster.data.length ? 'No trainers match your search' : 'No trainers registered in this organization'}</h3>
             <p className="text-xs text-staff-muted mt-1 max-w-sm mx-auto">
-              Staff members invited with the 'Trainer' role will appear in this roster.
+              {visibleRoster.data.length ? 'Try a different name or email.' : 'Staff members invited with the Trainer role will appear in this roster.'}
             </p>
           </div>
         ) : (
@@ -228,7 +232,7 @@ export const OwnerTrainersPage: React.FC = () => {
                     </div>
                   </div>
                   <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-staff-accent/35 text-staff-accent-text border border-staff-accent-strong shrink-0">
-                    {trainer.role}
+                    {trainer.status === 'active' ? 'Active' : 'Inactive'}
                   </span>
                 </div>
 
@@ -254,13 +258,16 @@ export const OwnerTrainersPage: React.FC = () => {
       </main>
 
       <TrainerDetailDrawer
-        isOpen={isDetailDrawerOpen}
+        isOpen={isDetailDrawerOpen && !accessDenied}
         onClose={() => {
           if (isAssignModalOpen) setIsAssignModalOpen(false);
-          else setIsDetailDrawerOpen(false);
+          else {
+            setIsDetailDrawerOpen(false);
+            setSelectedTrainerUserId(null);
+          }
         }}
         returnFocusRef={trainerTrigger}
-        trainer={trainerDetail || null}
+        trainer={detailDenied ? null : trainerDetail ?? null}
         isLoading={isLoadingDetail}
         isError={isDetailError}
         onRetry={() => void refetchDetail()}
@@ -269,7 +276,7 @@ export const OwnerTrainersPage: React.FC = () => {
           refetch();
           refetchDetail();
         }}
-        assignment={isAssignModalOpen && selectedTrainerUserId ? (
+        assignment={isAssignModalOpen && selectedTrainerUserId && trainerDetail?.status === 'active' && !isDetailError && !detailDenied ? (
           <AssignMemberForm key={selectedTrainerUserId}
             onClose={() => setIsAssignModalOpen(false)}
             trainerUserId={selectedTrainerUserId}

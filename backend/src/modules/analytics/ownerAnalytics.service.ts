@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@database/supabase';
 import { DatabaseError, ValidationError } from '@errors/AppError';
+import { TrainerRepository } from '../trainer/trainer.repository';
 import {
   TimeWindow,
   TimeWindowBounds,
@@ -12,7 +13,6 @@ import {
   OwnerAnalyticsOverviewResponse,
   HourlyDistributionPoint,
   DayOfWeekDistributionPoint,
-  TrainerRosterDistributionItem,
 } from './ownerAnalytics.types';
 
 export class OwnerAnalyticsService {
@@ -407,110 +407,21 @@ export class OwnerAnalyticsService {
    * Source: organization_members (role=Trainer) & trainer_member_assignments
    */
   public async getTrainerAnalytics(orgId: string, _bounds: TimeWindowBounds): Promise<TrainerAnalyticsData> {
-    // 1. Fetch trainers
-    let { data: trainerMembers } = await this.supabase
-      .from('organization_members')
-      .select('id, user_id, role, status')
-      .eq('organization_id', orgId)
-      .eq('role', 'Trainer');
-
-    // Graceful fallback for mock unit tests with organization_staff
-    if (!trainerMembers || trainerMembers.length === 0) {
-      const { data: staffData } = await this.supabase
-        .from('organization_staff')
-        .select('id, user_id, role_key')
-        .eq('organization_id', orgId);
-
-      if (staffData && staffData.length > 0) {
-        trainerMembers = staffData
-          .filter((s: any) => (s.role_key || '').toLowerCase().includes('trainer'))
-          .map((s: any) => ({
-            id: s.id,
-            user_id: s.user_id || s.id,
-            role: 'Trainer',
-            status: 'active',
-          }));
-      }
-    }
-
-    const trainers = trainerMembers || [];
-    const totalTrainers = trainers.length;
-
-    if (totalTrainers === 0) {
-      return {
-        totalTrainers: 0,
-        assignedMembers: 0,
-        unassignedMembers: 0,
-        avgMembersPerTrainer: 0,
-        rosterDistribution: [],
-        hasData: false,
-      };
-    }
-
-    const trainerUserIds = trainers.map((t: any) => t.user_id);
-
-    // 2. Fetch profiles for names and emails
-    const { data: profiles } = await this.supabase
-      .from('profiles')
-      .select('id, full_name, email, avatar_url')
-      .in('id', trainerUserIds);
-
-    const profileMap = new Map<string, any>();
-    if (profiles) {
-      profiles.forEach((p: any) => profileMap.set(p.id, p));
-    }
-
-    // 3. Fetch active trainer member assignments
-    const assignmentList = await this.readPages(
-      (from, to) => this.supabase
-        .from('trainer_member_assignments')
-        .select('id, trainer_user_id, member_user_id, member_id, status')
-        .eq('organization_id', orgId)
-        .eq('status', 'active')
-        .order('id')
-        .range(from, to),
-      'Unable to load organization trainer assignments',
-    );
-    const assignedMemberSet = new Set(assignmentList.map(assignment => assignment.member_user_id ?? assignment.member_id));
-    const assignedMembers = assignedMemberSet.size;
-
-    const countByTrainer = new Map<string, number>();
-    assignmentList.forEach((a: any) => {
-      countByTrainer.set(a.trainer_user_id, (countByTrainer.get(a.trainer_user_id) || 0) + 1);
-    });
-
-    const avgMembersPerTrainer =
-      totalTrainers > 0 ? Math.round((assignedMembers / totalTrainers) * 10) / 10 : 0;
-
-    // Fetch total active members to calculate unassigned count
-    const { count: activeMemberCount } = await this.supabase
-      .from('organization_members')
-      .select('id', { count: 'exact', head: true })
-      .eq('organization_id', orgId)
-      .eq('role', 'Member')
-      .eq('status', 'active');
-
-    const totalActiveMembers = activeMemberCount || assignedMembers;
-    const unassignedMembers = Math.max(0, totalActiveMembers - assignedMembers);
-
-    const rosterDistribution: TrainerRosterDistributionItem[] = trainers.map((t: any, index: number) => {
-      const prof = profileMap.get(t.user_id);
-      return {
-        trainerId: t.user_id,
-        name: prof?.full_name || `Trainer ${index + 1}`,
-        email: prof?.email || '',
-        avatarUrl: prof?.avatar_url || null,
-        assignedMembersCount: countByTrainer.get(t.user_id) || 0,
-      };
-    });
-
+    const { trainers, activeTrainers, assignedMembers, unassignedMembers } = await new TrainerRepository(this.supabase).getRoster(orgId);
+    const rosterDistribution = trainers.map(trainer => ({
+      trainerId: trainer.userId,
+      name: trainer.name,
+      email: trainer.email,
+      avatarUrl: trainer.avatarUrl,
+      assignedMembersCount: trainer.assignedMemberCount,
+    }));
     return {
-      totalTrainers,
+      totalTrainers: trainers.length,
       assignedMembers,
       unassignedMembers,
-      avgMembersPerTrainer,
+      avgMembersPerTrainer: activeTrainers ? Math.round((assignedMembers / activeTrainers) * 10) / 10 : 0,
       rosterDistribution,
-      hasData: true,
+      hasData: trainers.length > 0 || unassignedMembers > 0,
     };
   }
 

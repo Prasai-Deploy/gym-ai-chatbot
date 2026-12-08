@@ -10,9 +10,10 @@ export const OwnerAttendancePage: React.FC = () => {
 
   const activeSessions = attendanceData?.activeSessions || [];
   const recentActivity = attendanceData?.recentActivity || [];
-  const totalCheckInsToday = attendanceData?.totalCheckInsToday ?? 0;
+  const reportingDay = attendanceData?.reportingDay;
+  const totalCheckInsToday = attendanceData?.totalCheckInsToday;
   const currentlyInsideCount = attendanceData?.currentlyInsideCount ?? 0;
-  const completedVisits = Math.max(0, totalCheckInsToday - currentlyInsideCount);
+  const completedVisits = attendanceData?.completedVisitsToday;
 
   return (
     <div className="min-w-0">
@@ -28,6 +29,7 @@ export const OwnerAttendancePage: React.FC = () => {
             <p className="mt-2 text-sm text-staff-muted">
               Attendance updates after check-in and checkout. Use Refresh Activity to reload the desk.
             </p>
+            {reportingDay && <p className="mt-1 text-sm text-staff-muted">Reporting timezone · {reportingDay.timezone}</p>}
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -44,6 +46,9 @@ export const OwnerAttendancePage: React.FC = () => {
         </div>
 
         {isLoading && <p role="status" className="text-sm text-staff-muted">Loading attendance activity…</p>}
+        {attendanceData && !reportingDay && <p role="status" className="text-sm text-staff-muted">
+          Daily attendance is unavailable until a gym reporting timezone is set. Open sessions are still available for checkout.
+        </p>}
         {attendanceData && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="bg-staff-surface border border-staff-positive/25 rounded-2xl p-5 flex items-center justify-between">
             <div>
@@ -62,7 +67,7 @@ export const OwnerAttendancePage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-staff-muted">Total Check-Ins Today</p>
               <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-3xl font-extrabold text-staff-text">{totalCheckInsToday}</span>
+                <span className="text-3xl font-extrabold text-staff-text">{totalCheckInsToday ?? '—'}</span>
                 <span className="text-xs text-staff-accent-text font-medium">visits logged</span>
               </div>
             </div>
@@ -73,9 +78,9 @@ export const OwnerAttendancePage: React.FC = () => {
 
           <div className="bg-staff-surface border border-staff-info/25 rounded-2xl p-5 flex items-center justify-between sm:col-span-2 lg:col-span-1">
             <div>
-              <p className="text-xs font-semibold text-staff-muted">Completed visits</p>
+              <p className="text-xs font-semibold text-staff-muted">Completed Visits Today</p>
               <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-3xl font-extrabold text-staff-text">{completedVisits}</span>
+                <span className="text-3xl font-extrabold text-staff-text">{completedVisits ?? '—'}</span>
                 <span className="text-xs text-staff-info font-medium">checked out</span>
               </div>
             </div>
@@ -118,14 +123,16 @@ export const OwnerAttendancePage: React.FC = () => {
           {attendanceData && <div className="lg:col-span-7 space-y-6">
             <ActiveMembersList
               activeSessions={activeSessions}
+              timezone={reportingDay?.timezone ?? 'UTC'}
               isLoading={isLoading}
               onCheckOutSuccess={() => refetch()}
             />
 
-            <AttendanceActivityFeed
+            {reportingDay && <AttendanceActivityFeed
               activity={recentActivity}
+              timezone={reportingDay.timezone}
               isLoading={isLoading}
-            />
+            />}
           </div>}
         </div>
       </main>

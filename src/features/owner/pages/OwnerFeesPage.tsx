@@ -1,21 +1,27 @@
 import { useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Drawer } from '../../../design-system/components/Drawer';
 import { Button } from '../../../design-system/components/Button';
 import { FeeMetric, FeePagination, MemberFeeLedger, feeAmount } from '../../../design-system/owner/MemberFeeLedger';
 import { MemberRenewal } from '../../../design-system/owner/MemberOnboarding';
-import { useOwnerMemberDetail } from '../hooks/useOwnerMembers';
 import { useOwnerFeeOverview } from '../hooks/useOwnerFeeOverview';
+import { feeMemberFromSearch } from '../../../lib/authReturn';
 
 export function OwnerFeesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const selected = searchParams.get('member');
+  const { search: locationSearch, state } = useLocation();
+  const navigate = useNavigate();
+  const selected = feeMemberFromSearch(locationSearch);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const ledgerTrigger = useRef<HTMLButtonElement>(null);
-  const { data: member } = useOwnerMemberDetail(selected);
+  const openedFromList = useRef<string | null>(null);
   const fees = useOwnerFeeOverview(page, search);
+  const closeLedger = () => {
+    if (openedFromList.current && openedFromList.current === selected && state?.feeLedgerFromList === true) navigate(-1);
+    else setSearchParams({}, { replace: true });
+  };
   return (
     <div className="min-w-0">
       <main className="staff-page space-y-6">
@@ -27,6 +33,7 @@ export function OwnerFeesPage() {
           <input type="search" value={search} maxLength={100} onChange={event => { setSearch(event.target.value); setPage(1); }}
             className="mt-1 block min-h-11 w-full rounded-lg border border-staff-line bg-staff-surface px-3 text-staff-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-staff-accent-text" />
         </label>
+        {searchParams.has('member') && !selected && <p role="alert" className="text-sm text-staff-danger">Member fee ledger unavailable.</p>}
         {fees.isPending && <p role="status" className="text-staff-muted">Loading member fees…</p>}
         {fees.isError && (
           <div className="space-y-2">
@@ -36,6 +43,7 @@ export function OwnerFeesPage() {
         )}
         {fees.data && (
           <>
+            {search.trim() && <p className="text-sm text-staff-muted">Totals for matching members</p>}
             <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <FeeMetric label="Outstanding">{feeAmount(fees.data.outstandingMinor)}</FeeMetric>
               <FeeMetric label="Overdue">{feeAmount(fees.data.overdueMinor)}</FeeMetric>
@@ -48,7 +56,8 @@ export function OwnerFeesPage() {
                   <li key={row.memberId}>
                     <button type="button" onClick={event => {
                       ledgerTrigger.current = event.currentTarget;
-                      setSearchParams({ member: row.memberId });
+                      openedFromList.current = row.memberId.toLowerCase();
+                      setSearchParams({ member: row.memberId }, { state: { feeLedgerFromList: true } });
                     }}
                       className="flex min-h-14 w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-staff-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-staff-accent-text">
                       <span className="min-w-0 break-words">
@@ -65,9 +74,9 @@ export function OwnerFeesPage() {
           </>
         )}
       </main>
-      <Drawer isOpen={Boolean(selected)} title={member ? member.name + ' · Fees' : 'Member fee ledger'}
+      <Drawer isOpen={Boolean(selected)} title="Member fee ledger"
         returnFocusRef={ledgerTrigger.current?.isConnected ? ledgerTrigger : heading}
-        onClose={() => setSearchParams({})}>
+        onClose={closeLedger}>
         {selected && <MemberFeeLedger key={selected} memberId={selected} />}
       </Drawer>
     </div>

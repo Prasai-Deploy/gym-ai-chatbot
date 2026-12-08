@@ -117,6 +117,10 @@ export class AttendanceService {
     return this.repository.getTodayOverview(orgId);
   }
 
+  async getCheckInTrend(orgId: string) {
+    return this.repository.getCheckInTrend(orgId);
+  }
+
   async getHistory(orgId: string, userId?: string, limit = 50, memberId?: string): Promise<AttendanceRecord[] | TodayAttendanceItem[]> {
     if (memberId) return this.repository.getMemberHistory(orgId, memberId, limit);
     if (!userId) {

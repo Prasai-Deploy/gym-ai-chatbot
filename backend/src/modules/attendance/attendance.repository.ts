@@ -1,9 +1,22 @@
 import { supabaseAdmin } from '@database/supabase';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { ConflictError, DatabaseError, ForbiddenError, PublicAppError } from '@errors/AppError';
-import { AttendanceRecord, TodayAttendanceOverview, TodayAttendanceItem } from './attendance.types';
+import { calendarDayWindow } from '../../shared/time/calendarDay';
+import { resolveAttendanceDay } from './attendanceCalendar';
+import type {
+  AttendanceCheckInTrend, AttendanceRecord, AttendanceReportingDay, TodayAttendanceOverview, TodayAttendanceItem,
+} from './attendance.types';
 
 type AttendanceLog = AttendanceRecord & { location?: { name: string } | null };
+type AttendanceWindow = ReturnType<typeof calendarDayWindow>;
+type AttendanceTimestamp = 'check_in_time' | 'check_out_time';
+const activityLimit = 30;
+
+function inWindow(timestamp: string | null | undefined, window: AttendanceWindow | null) {
+  if (!timestamp || !window) return false;
+  const instant = Date.parse(timestamp);
+  return instant >= Date.parse(window.start) && instant < Date.parse(window.end);
+}
 
 export class AttendanceRepository {
   constructor(private readonly supabase: SupabaseClient = supabaseAdmin) {}
@@ -85,43 +98,112 @@ export class AttendanceRepository {
   }
 
   async getTodayOverview(orgId: string): Promise<TodayAttendanceOverview> {
-    const todayStart = new Date().toISOString().split('T')[0] + 'T00:00:00.000Z';
+    const [reportingDay, active] = await Promise.all([this.readReportingDay(orgId), this.readActiveVisits(orgId)]);
+    const window = reportingDay ? calendarDayWindow(reportingDay.date, reportingDay.timezone) : null;
+    const [totalCheckInsToday, completedVisitsToday, latest] = window ? await Promise.all([
+      this.countVisits(orgId, 'check_in_time', window),
+      this.countVisits(orgId, 'check_out_time', window),
+      this.readDailyActivity(orgId, window),
+    ]) : [null, null, []] as const;
 
-    const [total, recent, active] = await Promise.all([
-      this.supabase.from('attendance_logs').select('id', { count: 'exact', head: true })
-        .eq('organization_id', orgId).gte('check_in_time', todayStart),
-      this.todayVisits(orgId, todayStart).limit(30),
-      this.readActiveVisits(orgId, todayStart),
-    ]);
-    if (total.error || total.count === null || recent.error) throw new DatabaseError('Unable to load today’s attendance');
-    const latest = (recent.data ?? []) as AttendanceLog[];
-    const unique = new Map([...latest, ...active].map(visit => [visit.id, visit]));
+    const unique = new Map([...active, ...latest].map(visit => [visit.id, visit]));
     const mapped = new Map((await this.mapLogs(orgId, [...unique.values()])).map(visit => [visit.id, visit]));
+    const activeSessions = active.map(visit => mapped.get(visit.id)!).filter(visit => visit.status === 'active');
 
     return {
-      totalCheckInsToday: total.count,
-      currentlyInsideCount: active.length,
-      activeSessions: active.flatMap(visit => mapped.get(visit.id) ?? []),
-      recentActivity: latest.flatMap(visit => mapped.get(visit.id) ?? []),
+      reportingDay,
+      totalCheckInsToday,
+      completedVisitsToday,
+      currentlyInsideCount: activeSessions.length,
+      activeSessions,
+      recentActivity: latest.map(visit => {
+        const record = mapped.get(visit.id)!;
+        return {
+          ...record,
+          checkedInToday: inWindow(record.checkInTime, window),
+          checkedOutToday: record.status === 'completed' && inWindow(record.checkOutTime, window),
+        };
+      }),
     };
   }
 
-  private todayVisits(orgId: string, todayStart: string) {
-    return this.supabase.from('attendance_logs').select('*, location:organization_locations(name)')
-      .eq('organization_id', orgId).gte('check_in_time', todayStart)
-      .order('check_in_time', { ascending: false }).order('id', { ascending: false });
+  async getCheckInTrend(orgId: string): Promise<AttendanceCheckInTrend> {
+    const reportingDay = await this.readReportingDay(orgId);
+    if (!reportingDay) return { reportingDay, days: [] };
+    const today = Date.parse(reportingDay.date);
+    const dates = Array.from({ length: 7 }, (_, index) => new Date(today - (6 - index) * 86_400_000).toISOString().slice(0, 10));
+    const days = await Promise.all(dates.map(async date => ({
+      date,
+      checkIns: await this.countVisits(orgId, 'check_in_time', calendarDayWindow(date, reportingDay.timezone)),
+    })));
+    return { reportingDay, days };
   }
 
-  private async readActiveVisits(orgId: string, todayStart: string) {
+  async countDailyCheckIns(orgId: string, day: AttendanceReportingDay | null): Promise<number | null> {
+    return day ? this.countVisits(orgId, 'check_in_time', calendarDayWindow(day.date, day.timezone)) : null;
+  }
+
+  async countActiveVisits(orgId: string): Promise<number> {
+    const { count, error } = await this.supabase.from('attendance_logs').select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId).eq('status', 'active');
+    if (error || count === null) throw new DatabaseError('Unable to count active attendance sessions');
+    return count;
+  }
+
+  private async readReportingDay(orgId: string): Promise<AttendanceReportingDay | null> {
+    const now = new Date();
+    const locations = await this.supabase.from('organization_locations').select('id, is_primary, timezone')
+      .eq('organization_id', orgId).eq('is_primary', true).order('id');
+    if (locations.error) throw new DatabaseError('Unable to load the gym reporting timezone');
+    const locationDay = resolveAttendanceDay(locations.data ?? [], null, now);
+    if (locationDay) return locationDay;
+    const branding = await this.supabase.from('organization_branding').select('timezone')
+      .eq('organization_id', orgId).maybeSingle();
+    if (branding.error) throw new DatabaseError('Unable to load the gym reporting timezone');
+    return resolveAttendanceDay([], branding.data?.timezone, now);
+  }
+
+  private async countVisits(orgId: string, column: AttendanceTimestamp, window: AttendanceWindow) {
+    const query = this.supabase.from('attendance_logs').select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId).gte(column, window.start).lt(column, window.end);
+    if (column === 'check_out_time') query.eq('status', 'completed');
+    const { count, error } = await query;
+    if (error || count === null) throw new DatabaseError('Unable to count daily attendance');
+    return count;
+  }
+
+  private async readDailyActivity(orgId: string, window: AttendanceWindow) {
+    const readBy = (column: AttendanceTimestamp) => {
+      const query = this.supabase.from('attendance_logs').select('*, location:organization_locations(name)')
+        .eq('organization_id', orgId).gte(column, window.start).lt(column, window.end)
+        .order(column, { ascending: false }).order('id').limit(activityLimit);
+      return column === 'check_out_time' ? query.eq('status', 'completed') : query;
+    };
+    const [checkIns, checkouts] = await Promise.all([readBy('check_in_time'), readBy('check_out_time')]);
+    if (checkIns.error || checkouts.error) throw new DatabaseError('Unable to load daily attendance activity');
+    const visits = new Map<string, AttendanceLog>();
+    for (const row of [...(checkIns.data ?? []), ...(checkouts.data ?? [])]) visits.set(row.id, row);
+    const eventTime = (row: AttendanceLog) => Date.parse(
+      row.status === 'completed' && inWindow(row.check_out_time, window) ? row.check_out_time! : row.check_in_time,
+    );
+    return [...visits.values()].sort((first, second) => eventTime(second) - eventTime(first) || first.id.localeCompare(second.id))
+      .slice(0, activityLimit);
+  }
+
+  private async readActiveVisits(orgId: string) {
     const active: AttendanceLog[] = [];
-    const pageSize = 500;
-    for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await this.todayVisits(orgId, todayStart)
-        .eq('status', 'active').range(offset, offset + pageSize - 1);
+    let cursor: string | undefined;
+    for (;;) {
+      const query = this.supabase.from('attendance_logs').select('*, location:organization_locations(name)')
+        .eq('organization_id', orgId).eq('status', 'active').order('id').limit(500);
+      if (cursor) query.gt('id', cursor);
+      const { data, error } = await query;
       if (error || !data) throw new DatabaseError('Unable to load active attendance sessions');
-      active.push(...data as AttendanceLog[]);
-      if (data.length < pageSize) return active;
+      if (!data.length) break;
+      active.push(...data);
+      cursor = data[data.length - 1].id;
     }
+    return active.sort((first, second) => Date.parse(second.check_in_time) - Date.parse(first.check_in_time) || first.id.localeCompare(second.id));
   }
 
   async getOrganizationHistory(orgId: string, limit = 50): Promise<TodayAttendanceItem[]> {

@@ -1,7 +1,6 @@
 import { TrainerRepository } from './trainer.repository';
 import { z } from 'zod';
 import {
-  TrainerListItem,
   TrainerDetailView,
   AssignMemberDTO,
   TrainerMemberAssignmentRecord,
@@ -23,13 +22,18 @@ export class TrainerService {
     callerRole: string,
     orgId: string,
     search?: string
-  ): Promise<TrainerListItem[]> {
+  ) {
     const allowedRoles = ['Platform Super Admin', 'Organization Owner'];
     if (!allowedRoles.includes(callerRole)) {
       throw new ForbiddenError(`Role '${callerRole}' is not authorized to view the trainer roster`);
     }
 
-    return this.repository.getTrainers(orgId, search);
+    const { trainers, ...summary } = await this.repository.getRoster(orgId);
+    const query = search?.trim().toLowerCase();
+    return {
+      trainers: query ? trainers.filter(trainer => trainer.name.toLowerCase().includes(query) || trainer.email.toLowerCase().includes(query)) : trainers,
+      summary: { ...summary, registeredTrainers: trainers.length },
+    };
   }
 
   /**

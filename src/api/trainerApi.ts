@@ -14,6 +14,16 @@ export interface TrainerListItem {
   locationName?: string | null;
 }
 
+export interface TrainerRoster {
+  data: TrainerListItem[];
+  summary: {
+    registeredTrainers: number;
+    activeTrainers: number;
+    assignedMembers: number;
+    unassignedMembers: number;
+  };
+}
+
 export interface TrainerAssignedMember {
   assignmentId: string;
   memberId?: string;
@@ -59,13 +69,12 @@ export interface TrainerMemberAssignmentRecord {
 }
 
 export const trainerApi = {
-  getTrainers: async (search?: string): Promise<TrainerListItem[]> => {
+  getTrainers: async (search?: string): Promise<TrainerRoster> => {
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     const qs = params.toString();
     const url = `/trainers${qs ? `?${qs}` : ''}`;
-    const res = await httpClient.get<{ success: boolean; data: TrainerListItem[] }>(url);
-    return (res as any).data;
+    return httpClient.get<unknown, TrainerRoster>(url);
   },
 
   getTrainerDetail: async (trainerUserId: string): Promise<TrainerDetailView> => {

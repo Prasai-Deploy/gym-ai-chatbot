@@ -20,18 +20,11 @@ export function useOwnerAnalytics(window: TimeWindow = '30d') {
   });
 }
 
-export function useDashboardAnalytics(from: string, to: string) {
-  const members = useQuery({
+export function useDashboardMembership(from: string, to: string) {
+  return useQuery({
     queryKey: ['owner', 'analytics', 'members', from, to],
     queryFn: () => analyticsApi.getMembers({ from, to }),
     staleTime: analyticsStaleTime,
     retry: retryAnalytics,
   });
-  const attendance = useQuery({
-    queryKey: ['owner', 'analytics', 'attendance', from, to],
-    queryFn: () => analyticsApi.getAttendance({ from, to }),
-    staleTime: analyticsStaleTime,
-    retry: retryAnalytics,
-  });
-  return { members, attendance };
 }

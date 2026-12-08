@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { memberFeesApi, type FeeDue, type FeeEntry, type FeeMethod, type MemberFeeAction } from '../../api/memberFeesApi';
+import { useOwnerMemberDetail } from '../../features/owner/hooks/useOwnerMembers';
 import { Button } from '../components/Button';
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -142,13 +143,29 @@ export function MemberFeeLedger({ memberId }: { memberId: string }) {
   const ledger = useQuery({
     queryKey: ['owner', 'fees', 'ledger', memberId, duePage, historyPage],
     queryFn: async () => (await memberFeesApi.ledger(memberId, duePage, historyPage)).data,
+    refetchOnMount: 'always',
+    retry: (attempt, error) => ![401, 403, 404].includes((error as { status?: number }).status ?? 0) && attempt < 2,
   });
-  if (ledger.isPending) return <p role="status" className="text-staff-muted">Loading fee ledger…</p>;
-  if (ledger.isError) return <p role="alert" className="text-staff-danger">{ledger.error.message}</p>;
+  const verifiedLedger = ledger.isSuccess && ledger.isFetchedAfterMount;
+  const member = useOwnerMemberDetail(verifiedLedger ? memberId : null);
+  const ledgerStatus = (ledger.error as { status?: number } | null)?.status;
+  const memberStatus = (member.error as { status?: number } | null)?.status;
+  if ([ledgerStatus, memberStatus].some(status => status === 401 || status === 403 || status === 404)) {
+    return <p role="alert" className="text-staff-danger">Member fee ledger unavailable.</p>;
+  }
+  if (ledger.isError || member.isError) return <div className="space-y-3">
+    <p role="alert" className="text-staff-danger">Unable to load the member fee ledger.</p>
+    <Button variant="outline" type="button" onClick={() => void (ledger.isError ? ledger.refetch() : member.refetch())}>
+      Retry
+    </Button>
+  </div>;
+  if (!verifiedLedger || member.isPending) return <p role="status" className="text-staff-muted">Loading fee ledger…</p>;
+  if (member.data?.role !== 'Member') return <p role="alert" className="text-staff-danger">Member fee ledger unavailable.</p>;
   const data = ledger.data;
   const closeForm = () => setForm(null);
   return (
     <div className="space-y-5 text-staff-text">
+      <h3 className="break-words font-semibold">{member.data.name}</h3>
       <dl className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
         <FeeMetric label="Outstanding">{feeAmount(data.outstandingMinor)}</FeeMetric>
         <FeeMetric label="Received">{feeAmount(data.paidMinor)}</FeeMetric>

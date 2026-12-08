@@ -3,14 +3,20 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OwnerDashboardPage } from '../features/owner/pages/OwnerDashboardPage';
+import { OwnerAttendancePage } from '../features/owner/pages/OwnerAttendancePage';
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-fixture' } }) }));
 vi.mock('../lib/supabase', () => ({ supabase: { auth: {} } }));
 
 const range = ['2026-12-02', '2026-12-08'];
 const membersKey = ['owner', 'analytics', 'members', ...range];
-const attendanceKey = ['owner', 'analytics', 'attendance', ...range];
+const attendanceKey = ['owner', 'attendance', 'trend'];
+const todayKey = ['owner', 'attendance', 'today'];
 const overviewKey = ['owner', 'overview', 'owner-fixture'];
+const reportingDay = { date: '2026-12-09', timezone: 'Asia/Kolkata' };
+const openVisit = {
+  id: 'open', name: 'Open Member', checkInTime: '2026-12-08T18:15:00Z', status: 'active',
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -24,7 +30,7 @@ function renderDashboard(client: QueryClient) {
   </QueryClientProvider>);
 }
 
-function seedDashboard({ empty = false, fees = true, members = true, attendanceHistory = true, overview = true } = {}) {
+function seedDashboard({ empty = false, fees = true, members = true, attendanceHistory = true, overview = true, hasTimezone = true } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
   const total = empty ? 0 : 12;
   if (overview) client.setQueryData(overviewKey, {
@@ -35,12 +41,18 @@ function seedDashboard({ empty = false, fees = true, members = true, attendanceH
     activeMembers: empty ? 0 : 9, statusDistribution: { active: empty ? 0 : 9, inactive: empty ? 0 : 3 },
   });
   if (attendanceHistory) client.setQueryData(attendanceKey, {
-    totalVisits: empty ? 0 : 23, trendSeries: [{ date: '2026-12-08', visits: empty ? 0 : 5 }],
+    reportingDay: hasTimezone ? reportingDay : null,
+    days: hasTimezone ? [{ date: '2026-12-08', checkIns: empty ? 0 : 23 }, { date: reportingDay.date, checkIns: 0 }] : [],
   });
-  client.setQueryData(['owner', 'attendance', 'today'], {
-    totalCheckInsToday: empty ? 0 : 5,
-    recentActivity: empty ? [] : [{
-      id: 'visit', name: 'Test Member', checkInTime: '2026-12-08T10:00:00Z', checkOutTime: '2026-12-08T10:30:00Z',
+  client.setQueryData(todayKey, {
+    reportingDay: hasTimezone ? reportingDay : null,
+    totalCheckInsToday: hasTimezone ? 0 : null,
+    completedVisitsToday: hasTimezone ? (empty ? 0 : 1) : null,
+    currentlyInsideCount: empty ? 0 : 1,
+    activeSessions: empty ? [] : [openVisit],
+    recentActivity: empty || !hasTimezone ? [] : [{
+      id: 'visit', name: 'Test Member', checkInTime: '2026-12-08T18:20:00Z', checkOutTime: '2026-12-08T18:45:00Z',
+      status: 'completed', checkedInToday: false, checkedOutToday: true, durationMinutes: 25,
     }],
   });
   if (fees) client.setQueryData(['owner', 'fees', 'overview', 1, ''], {
@@ -81,6 +93,32 @@ describe('owner dashboard', () => {
     expect(view).toContain('No attendance recorded today.');
     expect(view).toContain('No outstanding member fees.');
     expect(view).not.toContain('Unable to load');
+  });
+
+  it('uses the gym calendar and lists an overnight checkout without a check-in today', () => {
+    const client = seedDashboard();
+    const dashboard = renderDashboard(client);
+    expect(dashboard).toMatch(/datetime="2026-12-09"/i);
+    expect(dashboard).toContain('Asia/Kolkata');
+    expect(dashboard).toMatch(/datetime="2026-12-08T18:45:00Z"/i);
+    expect(dashboard).not.toMatch(/datetime="2026-12-08T18:20:00Z"/i);
+    const desk = renderToStaticMarkup(<QueryClientProvider client={client}><OwnerAttendancePage /></QueryClientProvider>);
+    expect(desk).toMatch(/Total Check-Ins Today<\/p><div[^>]+><span[^>]+>0<\/span>/);
+    expect(desk).toMatch(/Completed Visits Today<\/p><div[^>]+><span[^>]+>1<\/span>/);
+    expect(desk).toContain('Open Member');
+    expect(desk).toContain('Check Out');
+    expect(desk).toMatch(/datetime="2026-12-08T18:45:00Z"/i);
+    expect(desk).not.toMatch(/datetime="2026-12-08T18:20:00Z"/i);
+  });
+
+  it('shows unavailable daily reporting and still offers checkout without a configured timezone', () => {
+    const client = seedDashboard({ hasTimezone: false });
+    expect(renderDashboard(client)).toContain('Daily attendance is unavailable');
+    const desk = renderToStaticMarkup(<QueryClientProvider client={client}><OwnerAttendancePage /></QueryClientProvider>);
+    expect(desk).toMatch(/Total Check-Ins Today<\/p><div[^>]+><span[^>]+>—<\/span>/);
+    expect(desk).toContain('Open Member');
+    expect(desk).toContain('Check Out');
+    expect(desk).not.toContain('No attendance recorded today');
   });
 
   it('keeps successful data visible and separates pending and failed requests', () => {

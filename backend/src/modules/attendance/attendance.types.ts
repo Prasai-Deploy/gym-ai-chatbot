@@ -36,9 +36,26 @@ export interface TodayAttendanceItem {
   locationName: string | null;
 }
 
+export interface AttendanceReportingDay {
+  date: string;
+  timezone: string;
+}
+
+export interface TodayAttendanceActivity extends TodayAttendanceItem {
+  checkedInToday: boolean;
+  checkedOutToday: boolean;
+}
+
 export interface TodayAttendanceOverview {
-  totalCheckInsToday: number;
+  reportingDay: AttendanceReportingDay | null;
+  totalCheckInsToday: number | null;
+  completedVisitsToday: number | null;
   currentlyInsideCount: number;
   activeSessions: TodayAttendanceItem[];
-  recentActivity: TodayAttendanceItem[];
+  recentActivity: TodayAttendanceActivity[];
+}
+
+export interface AttendanceCheckInTrend {
+  reportingDay: AttendanceReportingDay | null;
+  days: { date: string; checkIns: number }[];
 }

@@ -2,6 +2,7 @@ import axios from 'axios';
 import { supabase } from '../lib/supabase';
 import { consumerErrorMessage } from '../utils/consumerErrors';
 import { needsGymSelector, verifiedGymFor } from '../lib/gymWorkspace';
+import { loginPathForAuthReturn } from '../lib/authReturn';
 
 export const httpClient = axios.create({
   baseURL: '/api/v1',
@@ -34,9 +35,10 @@ httpClient.interceptors.response.use(
   (response) => response.data,
   async (error) => {
     if (error.response?.status === 401) {
-      // Clear session or redirect to login
+      const { pathname, search } = window.location;
+      const loginPath = loginPathForAuthReturn(pathname, search);
       await supabase.auth.signOut();
-      window.location.href = '/login';
+      window.location.replace(loginPath);
     }
     
     // Format error message to be more friendly

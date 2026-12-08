@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Search, UserCheck, AlertCircle, Loader2, CheckCircle2, UserPlus } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Search, UserCheck, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { attendanceApi, type AttendanceMember } from '../../../api/attendanceApi';
 import { useCheckInMember } from '../hooks/useOwnerAttendance';
@@ -12,6 +12,14 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMember, setSelectedMember] = useState<AttendanceMember | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const candidate = useRef<HTMLButtonElement>(null);
+  const confirmationHeading = useRef<HTMLHeadingElement>(null);
+  const confirmationId = useId();
+
+  useEffect(() => {
+    if (selectedMember) confirmationHeading.current?.focus();
+  }, [selectedMember]);
 
   // Search members from canonical attendance API
   const {
@@ -30,7 +38,9 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
 
   const checkInMutation = useCheckInMember();
 
-  const handleSelectMember = (member: AttendanceMember) => {
+  const handleSelectMember = (member: AttendanceMember, trigger: HTMLButtonElement) => {
+    candidate.current = trigger;
+    if (selectedMember?.id === member.id) confirmationHeading.current?.focus();
     setSelectedMember(member);
     setFeedback(null);
   };
@@ -48,6 +58,7 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
       });
       setSelectedMember(null);
       setSearchTerm('');
+      searchInput.current?.focus();
       if (onCheckInSuccess) onCheckInSuccess();
     } catch (err: any) {
       const msg = err.response?.data?.message || err.message || 'Check-in failed. Please verify member status.';
@@ -86,11 +97,13 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
         </div>
         <input
           id="member-search-input"
+          ref={searchInput}
           type="search"
           placeholder="Search arriving member by name or email..."
           value={searchTerm}
           onChange={(e) => {
             setSearchTerm(e.target.value);
+            setSelectedMember(null);
             if (feedback?.type === 'error') setFeedback(null);
           }}
           className="w-full bg-staff-subtle border border-staff-line rounded-xl pl-11 pr-4 min-h-[48px] text-sm text-staff-text placeholder-staff-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text transition-all font-sans"
@@ -98,7 +111,6 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
         />
       </div>
 
-      {/* Search Results Dropdown/List with 1-Tap Check-In */}
       {searchTerm.trim().length >= 2 && (
         <div className="border border-staff-line bg-staff-subtle rounded-xl overflow-hidden divide-y divide-staff-line max-h-72 overflow-y-auto">
           {isSearchError && (
@@ -122,50 +134,37 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
           {!isSearchError && members.map((m) => {
             const isSelected = selectedMember?.id === m.id;
             return (
-              <div
+              <button
                 key={m.id}
-                className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                  isSelected ? 'bg-staff-accent/35' : 'hover:bg-staff-subtle'
+                type="button"
+                disabled={checkInMutation.isPending}
+                aria-label={[m.name, m.email, m.status].filter(Boolean).join(', ')}
+                aria-expanded={isSelected}
+                aria-controls={isSelected ? confirmationId : undefined}
+                onClick={event => handleSelectMember(m, event.currentTarget)}
+                className={`w-full min-h-11 p-3.5 flex items-center justify-between gap-3 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-staff-accent-text disabled:opacity-50 ${
+                  isSelected ? 'bg-staff-accent/35' : 'hover:bg-staff-surface'
                 }`}
               >
-                <div
-                  className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
-                  onClick={() => handleSelectMember(m)}
-                >
-                  <div className="w-9 h-9 rounded-xl bg-staff-subtle border border-staff-line flex items-center justify-center text-xs font-bold text-staff-accent-text shrink-0">
+                <span className="flex items-center gap-3 min-w-0 flex-1">
+                  <span aria-hidden="true" className="w-9 h-9 rounded-xl bg-staff-subtle border border-staff-line flex items-center justify-center text-xs font-bold text-staff-accent-text shrink-0">
                     {m.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="truncate">
-                    <p className="text-sm font-semibold text-staff-text truncate">{m.name}</p>
-                    <p className="text-xs text-staff-muted truncate">{m.email}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                  <span
-                    className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-md border ${
-                      m.status === 'active'
-                        ? 'bg-staff-positive/10 text-staff-positive border-staff-positive/25'
-                        : m.status === 'trial'
-                        ? 'bg-staff-warning/10 text-staff-warning border-staff-warning/25'
-                        : 'bg-staff-subtle text-staff-muted border-staff-line'
-                    }`}
-                  >
-                    {m.status}
                   </span>
-
-                  {/* 1-Tap Direct Check-In Button */}
-                  <button
-                    type="button"
-                    onClick={() => handlePerformCheckIn(m)}
-                    disabled={checkInMutation.isPending}
-                    className="min-h-[44px] px-3.5 py-2 bg-staff-positive/10 hover:bg-staff-positive/10 text-staff-positive border border-staff-positive/25 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text cursor-pointer disabled:opacity-50"
-                  >
-                    <UserCheck className="w-4 h-4" />
-                    <span>Check In</span>
-                  </button>
-                </div>
-              </div>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-staff-text truncate">{m.name}</span>
+                    {m.email && <span className="block text-xs text-staff-muted truncate">{m.email}</span>}
+                  </span>
+                </span>
+                <span className={`shrink-0 text-[10px] uppercase font-bold px-2 py-0.5 rounded-md border ${
+                  m.status === 'active'
+                    ? 'bg-staff-positive/10 text-staff-positive border-staff-positive/25'
+                    : m.status === 'trial'
+                    ? 'bg-staff-warning/10 text-staff-warning border-staff-warning/25'
+                    : 'bg-staff-subtle text-staff-muted border-staff-line'
+                }`}>
+                  {m.status}
+                </span>
+              </button>
             );
           })}
         </div>
@@ -173,19 +172,24 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
 
       {/* Selected Member Confirmation Card */}
       {selectedMember && (
-        <div className="bg-staff-subtle border border-staff-accent-strong rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div id={confirmationId} className="bg-staff-subtle border border-staff-accent-strong rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-[10px] uppercase font-bold text-staff-accent-text tracking-wider">
               Selected Member
             </span>
-            <h4 className="text-sm font-bold text-staff-text truncate mt-0.5">{selectedMember.name}</h4>
+            <h3 ref={confirmationHeading} tabIndex={-1} className="text-sm font-bold text-staff-text truncate mt-0.5">Confirm check-in for {selectedMember.name}</h3>
             <p className="text-xs text-staff-muted truncate">{selectedMember.email}</p>
           </div>
           <div className="flex items-center gap-2 self-end sm:self-auto">
             <button
               type="button"
-              onClick={() => setSelectedMember(null)}
-              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-staff-muted hover:text-staff-text transition-colors cursor-pointer"
+              disabled={checkInMutation.isPending}
+              onClick={() => {
+                setSelectedMember(null);
+                if (candidate.current?.isConnected) candidate.current.focus();
+                else searchInput.current?.focus();
+              }}
+              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-staff-muted hover:text-staff-text transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-staff-accent-text"
             >
               Cancel
             </button>

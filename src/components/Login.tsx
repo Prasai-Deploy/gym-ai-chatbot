@@ -3,14 +3,17 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../design-system/components/Button';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { authReturnPath } from '../lib/authReturn';
+import { authReturnFromLoginSearch, authReturnPath } from '../lib/authReturn';
 
 export function Login() {
   const { user, loading, rehydrate } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const recovery = new URLSearchParams(location.search).get('recovery') === '1';
-  const from = authReturnPath((location.state as { from?: { pathname?: string } } | null)?.from?.pathname);
+  const previous = (location.state as { from?: { pathname?: unknown; search?: unknown } } | null)?.from;
+  const from = previous || recovery
+    ? authReturnPath(previous?.pathname, previous?.search)
+    : authReturnFromLoginSearch(location.search);
   const [resetRequested, setResetRequested] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

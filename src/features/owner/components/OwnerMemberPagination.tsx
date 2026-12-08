@@ -6,6 +6,7 @@ interface OwnerMemberPaginationProps {
   limit: number;
   total: number;
   totalPages: number;
+  membersOnly: boolean;
   onPageChange: (newPage: number) => void;
 }
 
@@ -14,6 +15,7 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
   limit,
   total,
   totalPages,
+  membersOnly,
   onPageChange,
 }) => {
   if (total === 0) return null;
@@ -26,7 +28,7 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
       <div className="text-staff-muted font-medium">
         Showing <span className="text-staff-text font-semibold">{start}</span> to{' '}
         <span className="text-staff-text font-semibold">{end}</span> of{' '}
-        <span className="text-staff-text font-semibold">{total}</span> members
+        <span className="text-staff-text font-semibold">{total}</span> {membersOnly ? (total === 1 ? 'member' : 'members') : (total === 1 ? 'person' : 'people')}
       </div>
 
       <div className="flex items-center gap-2">
