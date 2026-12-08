@@ -8,7 +8,7 @@ export const gymPlanMonthInput = z.object({
   plan: z.enum(GYM_PLAN_CODES),
   version: z.number().int().min(1).max(2_147_483_647),
   startsOn: z.string().date().regex(/^\d{4}-\d{2}-01$/),
-  requestKey: z.string().uuid(),
+  requestKey: z.guid(),
 }).strict();
 
 const planRecord = z.object({

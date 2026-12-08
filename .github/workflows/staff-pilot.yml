@@ -1,0 +1,40 @@
+name: Staff pilot checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'codex/**']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HUSKY: '0'
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: build-check-only
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.x'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit
+      - name: Type check
+        run: npm run typecheck
+      - name: Staff frontend tests
+        run: node node_modules/vitest/vitest.mjs run --config src/tests/vitest.config.ts
+      - name: Staff backend tests
+        run: node node_modules/vitest/vitest.mjs run --config backend/tests/phase17.vitest.config.ts
+      - name: Build the frontend and backend
+        run: npm run build
+      - name: Audit shipped dependencies
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high

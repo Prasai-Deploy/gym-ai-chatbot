@@ -71,7 +71,7 @@ export class TrainerService {
     }
 
     if (!dto?.trainerUserId || (!dto.memberUserId && !dto.memberId) || (dto.memberId && dto.memberUserId)
-        || (dto.memberId && !z.string().uuid().safeParse(dto.memberId).success)
+        || (dto.memberId && !z.guid().safeParse(dto.memberId).success)
         || typeof dto.trainerUserId !== 'string' || (dto.memberUserId && typeof dto.memberUserId !== 'string')) {
       throw new ValidationError('Provide a trainer and one member identifier.');
     }

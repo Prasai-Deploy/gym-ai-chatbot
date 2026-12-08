@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { GymSetup, PlatformGym } from '../../api/platformApi';
 import { Button } from '../components/Button';
 
-const field = 'mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-white focus-visible:outline focus-visible:outline-orange-400';
+const field = 'mt-1 block min-h-11 w-full rounded-lg border border-staff-line bg-staff-surface px-3 text-staff-text focus-visible:outline focus-visible:outline-staff-accent-text';
 
 export type GymSetupMode = { kind: 'create' } | { kind: 'owner'; gym: PlatformGym };
 
@@ -36,7 +36,7 @@ export function GymSetupForm({ mode, save, onCancel }: {
   }
 
   return (
-    <form onSubmit={submit} aria-labelledby={heading} className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm sm:p-6">
+    <form onSubmit={submit} aria-labelledby={heading} className="space-y-4 rounded-xl border border-staff-line bg-staff-surface p-4 text-sm sm:p-6">
       <h2 id={heading} className="text-base font-semibold">{mode.kind === 'create' ? 'New gym' : 'Assign owner to ' + mode.gym.name}</h2>
       <fieldset disabled={pending} className="space-y-3">
         {creating && (
@@ -57,9 +57,9 @@ export function GymSetupForm({ mode, save, onCancel }: {
           <input name="ownerId" className={field} maxLength={36} required spellCheck={false}
             autoCapitalize="none" aria-describedby={ownerHint} />
         </label>
-        <p id={ownerHint} className="text-slate-400">Use the ID of an existing account with a confirmed email.</p>
+        <p id={ownerHint} className="text-staff-muted">Use the ID of an existing account with a confirmed email.</p>
       </fieldset>
-      {error && <p role="alert" className="text-rose-300">{error}</p>}
+      {error && <p role="alert" className="text-staff-danger">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending}>{pending ? 'Saving…' : creating ? 'Create gym' : 'Save owner'}</Button>
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>

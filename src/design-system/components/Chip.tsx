@@ -23,9 +23,10 @@ export const Chip: React.FC<ChipProps> = ({
 }) => {
   return (
     <div
+      data-selected={selected}
       onClick={disabled ? undefined : onSelect}
       className={cn(
-        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 select-none',
+        'ds-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 select-none',
         onSelect && !disabled && 'cursor-pointer active:scale-95',
         selected
           ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/20 border border-orange-400/40'

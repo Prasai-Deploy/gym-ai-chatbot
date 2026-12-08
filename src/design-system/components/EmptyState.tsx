@@ -25,7 +25,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center p-8 text-center rounded-3xl bg-[#11141D]/50 border border-dashed border-white/[0.09] gap-4 max-w-md mx-auto my-6 select-none',
+        'ds-empty flex flex-col items-center justify-center p-8 text-center rounded-3xl bg-[#11141D]/50 border border-dashed border-white/[0.09] gap-4 max-w-md mx-auto my-6 select-none',
         className
       )}
     >
@@ -34,8 +34,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       </div>
 
       <div className="flex flex-col gap-1">
-        <h4 className="text-base font-bold text-white tracking-tight">{title}</h4>
-        <p className="text-xs text-slate-400 leading-relaxed max-w-xs">{description}</p>
+        <h4 className="ds-text text-base font-bold text-white tracking-tight">{title}</h4>
+        <p className="ds-muted text-xs text-slate-400 leading-relaxed max-w-xs">{description}</p>
       </div>
 
       {actionLabel && onAction && (

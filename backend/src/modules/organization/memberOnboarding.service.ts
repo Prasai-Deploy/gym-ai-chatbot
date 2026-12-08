@@ -27,7 +27,7 @@ const createInput = fields.extend({
   renewalDate: fields.shape.renewalDate.default(null),
 }).strict();
 const editInput = fields.partial().strict().refine(value => Object.keys(value).length > 0, 'Provide a change');
-const memberIdInput = z.string().uuid();
+const memberIdInput = z.guid();
 
 export function parseMemberCsv(csv: string) {
   if (Buffer.byteLength(csv, 'utf8') > MAX_CSV_BYTES) throw new ValidationError('CSV must be 1 MiB or smaller.');

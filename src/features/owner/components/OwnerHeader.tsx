@@ -1,33 +1,60 @@
-import { useState } from 'react';
-import { Building2, MapPin, Bell } from 'lucide-react';
+import { useRef, useState, type RefObject } from 'react';
+import { Bell, ChevronDown, Menu } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import { useOwnerNotificationCount } from '../hooks/useOwnerNotifications';
 import { NotificationDrawer } from './notifications/NotificationDrawer';
+import { StaffSignOut } from './StaffSignOut';
 
 interface OwnerHeaderProps {
   organizationName: string;
   primaryLocationName?: string;
-  totalLocations?: number;
+  menuId: string;
+  menuOpen: boolean;
+  menuTrigger: RefObject<HTMLButtonElement | null>;
+  onOpenMenu: () => void;
 }
 
-export function OwnerHeader({ organizationName, primaryLocationName, totalLocations }: OwnerHeaderProps) {
+export function OwnerHeader({ organizationName, primaryLocationName, menuId, menuOpen, menuTrigger, onOpenMenu }: OwnerHeaderProps) {
+  const { user } = useAuth();
   const { data: unreadCount = 0 } = useOwnerNotificationCount();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const location = primaryLocationName ?? (totalLocations ? `${totalLocations} location${totalLocations === 1 ? '' : 's'}` : '');
+  const bell = useRef<HTMLButtonElement>(null);
+  const account = useRef<HTMLDetailsElement>(null);
+  const accountName = user?.name?.trim() || user?.email || 'Staff account';
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 bg-slate-950 px-4 py-4 sm:px-6">
-      <div className="flex items-center gap-3">
-        <div className="rounded-xl bg-orange-500/10 p-3 text-orange-400"><Building2 className="h-5 w-5" aria-hidden="true" /></div>
-        <div>
-          <p className="font-bold text-slate-100">{organizationName || 'Gym workspace'}</p>
-          {location && <p className="mt-1 flex gap-1 text-xs text-slate-400"><MapPin className="h-3.5 w-3.5" aria-hidden="true" />{location}</p>}
-        </div>
-      </div>
-      <button type="button" onClick={() => setNotificationsOpen(true)} className="flex min-h-11 items-center gap-2 rounded-lg border border-slate-700 px-3 text-sm text-slate-200" aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}>
-        <Bell className="h-4 w-4" aria-hidden="true" />Notifications
-        {unreadCount > 0 && <span className="rounded bg-orange-500 px-1.5 font-bold text-slate-950">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+    <header className="owner-header">
+      <button className="owner-icon-button owner-menu-trigger" type="button" ref={menuTrigger}
+        onClick={onOpenMenu} aria-label="Open workspace menu" aria-haspopup="dialog"
+        aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}>
+        <Menu size={18} aria-hidden="true" />
       </button>
-      <NotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} />
+      <div className="min-w-0 flex-1">
+        <p className="owner-header-desktop-title text-sm font-semibold">Owner workspace</p>
+        <p className="owner-header-desktop-title owner-muted truncate text-xs">{organizationName}{primaryLocationName && ` · ${primaryLocationName}`}</p>
+        <p className="owner-header-mobile-title truncate text-sm font-semibold">{organizationName}</p>
+        <p className="owner-header-mobile-title owner-muted truncate text-xs">{primaryLocationName ?? 'Owner workspace'}</p>
+      </div>
+      <button className="owner-icon-button relative" type="button" ref={bell} aria-haspopup="dialog"
+        onClick={() => setNotificationsOpen(true)}
+        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}>
+        <Bell size={18} aria-hidden="true" />
+        {unreadCount > 0 && <span className="owner-unread" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+      </button>
+      <details ref={account} className="owner-account" onKeyDown={event => {
+        if (event.key !== 'Escape' || !account.current?.open) return;
+        event.stopPropagation();
+        account.current.open = false;
+        account.current.querySelector('summary')?.focus();
+      }}>
+        <summary aria-label="Staff account" className="owner-account-trigger">
+          <span className="owner-initials" aria-hidden="true">{accountName.slice(0, 2).toUpperCase()}</span>
+          <span className="truncate">{accountName}</span>
+          <ChevronDown size={14} aria-hidden="true" className="shrink-0" />
+        </summary>
+        <div className="owner-account-panel"><StaffSignOut /></div>
+      </details>
+      <NotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} returnFocusRef={bell} />
     </header>
   );
 }

@@ -14,7 +14,14 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
   // Search members from canonical attendance API
-  const { data: memberResults, isLoading: isSearching } = useQuery({
+  const {
+    data: memberResults,
+    isLoading: isSearching,
+    isError: isSearchError,
+    isSuccess: isSearchSuccess,
+    isFetching,
+    refetch,
+  } = useQuery({
     queryKey: ['owner', 'members', 'search-attendance', searchTerm],
     queryFn: () => attendanceApi.searchMembers(searchTerm, 6),
     enabled: searchTerm.trim().length >= 2,
@@ -54,13 +61,13 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
   const members = memberResults || [];
 
   return (
-    <div className="bg-[#0b0f17] border border-white/[0.08] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+    <div className="bg-staff-surface border border-staff-line rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
       <div>
-        <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-          <UserCheck className="w-5 h-5 text-orange-400" />
+        <h2 className="text-base font-bold text-staff-text tracking-tight flex items-center gap-2">
+          <UserCheck className="w-5 h-5 text-staff-accent-text" />
           Front Desk Member Check-In
         </h2>
-        <p className="text-xs text-slate-400 mt-1">
+        <p className="text-xs text-staff-muted mt-1">
           Search arriving members by name or email to record a check-in visit.
         </p>
       </div>
@@ -70,9 +77,9 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
         <label htmlFor="member-search-input" className="sr-only">
           Search Member by name or email
         </label>
-        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-staff-muted">
           {isSearching ? (
-            <Loader2 className="w-5 h-5 text-orange-500 animate-spin" />
+            <Loader2 className="w-5 h-5 text-staff-accent-text animate-spin" />
           ) : (
             <Search className="w-5 h-5" />
           )}
@@ -86,38 +93,51 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
             setSearchTerm(e.target.value);
             if (feedback?.type === 'error') setFeedback(null);
           }}
-          className="w-full bg-[#111622] border border-white/[0.08] rounded-xl pl-11 pr-4 min-h-[48px] text-sm text-slate-100 placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 transition-all font-sans"
+          className="w-full bg-staff-subtle border border-staff-line rounded-xl pl-11 pr-4 min-h-[48px] text-sm text-staff-text placeholder-staff-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text transition-all font-sans"
           autoComplete="off"
         />
       </div>
 
       {/* Search Results Dropdown/List with 1-Tap Check-In */}
       {searchTerm.trim().length >= 2 && (
-        <div className="border border-white/[0.08] bg-[#111622] rounded-xl overflow-hidden divide-y divide-white/[0.06] max-h-72 overflow-y-auto">
-          {members.length === 0 && !isSearching && (
-            <div className="p-4 text-xs text-slate-400 text-center">
+        <div className="border border-staff-line bg-staff-subtle rounded-xl overflow-hidden divide-y divide-staff-line max-h-72 overflow-y-auto">
+          {isSearchError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-xs text-staff-danger">
+              <p role="alert">Unable to search for members right now.</p>
+              <button
+                type="button"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+                className="min-h-11 rounded-lg px-3 font-semibold underline focus-visible:outline focus-visible:outline-staff-danger disabled:opacity-50"
+              >
+                Retry search
+              </button>
+            </div>
+          )}
+          {isSearchSuccess && members.length === 0 && (
+            <div className="p-4 text-xs text-staff-muted text-center">
               No matching members found in organization.
             </div>
           )}
-          {members.map((m) => {
+          {!isSearchError && members.map((m) => {
             const isSelected = selectedMember?.id === m.id;
             return (
               <div
                 key={m.id}
                 className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                  isSelected ? 'bg-orange-500/10' : 'hover:bg-white/[0.03]'
+                  isSelected ? 'bg-staff-accent/35' : 'hover:bg-staff-subtle'
                 }`}
               >
                 <div
                   className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
                   onClick={() => handleSelectMember(m)}
                 >
-                  <div className="w-9 h-9 rounded-xl bg-slate-800 border border-white/[0.08] flex items-center justify-center text-xs font-bold text-orange-400 shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-staff-subtle border border-staff-line flex items-center justify-center text-xs font-bold text-staff-accent-text shrink-0">
                     {m.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="truncate">
-                    <p className="text-sm font-semibold text-white truncate">{m.name}</p>
-                    <p className="text-xs text-slate-400 truncate">{m.email}</p>
+                    <p className="text-sm font-semibold text-staff-text truncate">{m.name}</p>
+                    <p className="text-xs text-staff-muted truncate">{m.email}</p>
                   </div>
                 </div>
 
@@ -125,10 +145,10 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
                   <span
                     className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-md border ${
                       m.status === 'active'
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                        ? 'bg-staff-positive/10 text-staff-positive border-staff-positive/25'
                         : m.status === 'trial'
-                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                        : 'bg-slate-800 text-slate-400 border-slate-700'
+                        ? 'bg-staff-warning/10 text-staff-warning border-staff-warning/25'
+                        : 'bg-staff-subtle text-staff-muted border-staff-line'
                     }`}
                   >
                     {m.status}
@@ -139,7 +159,7 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
                     type="button"
                     onClick={() => handlePerformCheckIn(m)}
                     disabled={checkInMutation.isPending}
-                    className="min-h-[44px] px-3.5 py-2 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/30 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer disabled:opacity-50"
+                    className="min-h-[44px] px-3.5 py-2 bg-staff-positive/10 hover:bg-staff-positive/10 text-staff-positive border border-staff-positive/25 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text cursor-pointer disabled:opacity-50"
                   >
                     <UserCheck className="w-4 h-4" />
                     <span>Check In</span>
@@ -153,19 +173,19 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
 
       {/* Selected Member Confirmation Card */}
       {selectedMember && (
-        <div className="bg-[#131926] border border-orange-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-staff-subtle border border-staff-accent-strong rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
-            <span className="text-[10px] uppercase font-bold text-orange-400 tracking-wider">
+            <span className="text-[10px] uppercase font-bold text-staff-accent-text tracking-wider">
               Selected Member
             </span>
-            <h4 className="text-sm font-bold text-white truncate mt-0.5">{selectedMember.name}</h4>
-            <p className="text-xs text-slate-400 truncate">{selectedMember.email}</p>
+            <h4 className="text-sm font-bold text-staff-text truncate mt-0.5">{selectedMember.name}</h4>
+            <p className="text-xs text-staff-muted truncate">{selectedMember.email}</p>
           </div>
           <div className="flex items-center gap-2 self-end sm:self-auto">
             <button
               type="button"
               onClick={() => setSelectedMember(null)}
-              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-staff-muted hover:text-staff-text transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -173,7 +193,7 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
               type="button"
               onClick={() => handlePerformCheckIn(selectedMember)}
               disabled={checkInMutation.isPending}
-              className="min-h-[44px] px-4 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 bg-staff-accent hover:bg-staff-accent disabled:opacity-50 text-staff-text text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text cursor-pointer"
             >
               {checkInMutation.isPending ? (
                 <>
@@ -197,8 +217,8 @@ export const AttendanceCheckInSearch: React.FC<AttendanceCheckInSearchProps> = (
           role="alert"
           className={`p-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2.5 ${
             feedback.type === 'error'
-              ? 'bg-rose-500/10 border border-rose-500/20 text-rose-300'
-              : 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-300'
+              ? 'bg-staff-danger/10 border border-staff-danger/25 text-staff-danger'
+              : 'bg-staff-positive/10 border border-staff-positive/25 text-staff-positive'
           }`}
         >
           {feedback.type === 'error' ? (

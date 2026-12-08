@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { X, UserMinus, UserPlus, AlertCircle, Loader2 } from 'lucide-react';
-import { TrainerDetailView } from '../../../api/trainerApi';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { TrainerDetailView } from '../../../api/trainerApi';
+import { Button } from '../../../design-system/components/Button';
+import { Drawer } from '../../../design-system/components/Drawer';
 import { AssignedMembersList } from './AssignedMembersList';
 import { useRemoveAssignment } from '../hooks/useOwnerTrainers';
 
@@ -9,151 +10,67 @@ interface TrainerDetailDrawerProps {
   onClose: () => void;
   trainer: TrainerDetailView | null;
   isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  assignment?: ReactNode;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
   onOpenAssignModal: () => void;
-  onAssignmentChange?: () => void;
+  onAssignmentChange: () => void;
 }
 
-export const TrainerDetailDrawer: React.FC<TrainerDetailDrawerProps> = ({
-  isOpen,
-  onClose,
-  trainer,
-  isLoading,
-  onOpenAssignModal,
-  onAssignmentChange,
-}) => {
+export function TrainerDetailDrawer({
+  isOpen, onClose, trainer, isLoading, isError, onRetry, assignment, returnFocusRef,
+  onOpenAssignModal, onAssignmentChange,
+}: TrainerDetailDrawerProps) {
   const [removingId, setRemovingId] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const assignButton = useRef<HTMLButtonElement>(null);
+  const wasAssigning = useRef(false);
+  const assigning = Boolean(assignment);
+  const remove = useRemoveAssignment(trainer?.userId);
 
-  const removeMutation = useRemoveAssignment(trainer?.userId);
-
-  if (!isOpen) return null;
-
-  const handleRemove = async (assignmentId: string) => {
-    setRemovingId(assignmentId);
-    setErrorMsg(null);
-    try {
-      await removeMutation.mutateAsync(assignmentId);
-      if (onAssignmentChange) onAssignmentChange();
-    } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Failed to remove assignment';
-      setErrorMsg(msg);
-    } finally {
-      setRemovingId(null);
-    }
-  };
-
-  const formatDate = (isoString: string) => {
-    try {
-      return new Date(isoString).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      });
-    } catch {
-      return 'N/A';
-    }
-  };
+  useLayoutEffect(() => {
+    if (isOpen && wasAssigning.current && !assigning) assignButton.current?.focus();
+    wasAssigning.current = isOpen && assigning;
+  }, [assigning, isOpen]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="trainer-drawer-title"
-      className="fixed inset-0 z-50 overflow-hidden bg-black/60 backdrop-blur-sm flex justify-end"
-    >
-      <div className="w-full max-w-md bg-[#0b0f17] border-l border-white/[0.08] flex flex-col h-full shadow-2xl">
-        {/* Drawer Header */}
-        <div className="px-6 py-5 border-b border-white/[0.08] flex items-center justify-between bg-[#07090e]">
-          <div>
-            <h2 id="trainer-drawer-title" className="text-base font-bold text-white tracking-tight">
-              Trainer Details & Clients
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Roster profile & member assignments
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
-            aria-label="Close panel"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Drawer Body */}
-        <div className="p-6 flex-1 overflow-y-auto space-y-6">
-          {errorMsg && (
-            <div
-              role="alert"
-              className="p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs rounded-xl flex items-center gap-2"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {isLoading || !trainer ? (
-            <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
-              <span className="text-xs">Loading trainer information...</span>
-            </div>
-          ) : (
+    <Drawer isOpen={isOpen} onClose={onClose} closeLabel={assigning ? 'Back to trainer details' : 'Close panel'}
+      title={assigning ? 'Assign member to trainer' : 'Trainer details and clients'} returnFocusRef={returnFocusRef}>
+      {assignment ?? (
+        <div className="grid gap-4">
+          {isLoading && <p role="status">Loading trainer information…</p>}
+          {isError && <div className="grid justify-items-start gap-2">
+            <p role="alert">Unable to load trainer details.</p>
+            <Button type="button" variant="outline" onClick={onRetry}>Retry</Button>
+          </div>}
+          {trainer && (
             <>
-              {/* Profile Card */}
-              <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-4 flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-slate-800 border border-orange-500/30 flex items-center justify-center text-sm font-bold text-orange-400 shrink-0">
-                  {trainer.name.charAt(0).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-bold text-white truncate">{trainer.name}</h3>
-                  <p className="text-xs text-slate-400 truncate">{trainer.email}</p>
-                  <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-orange-500/10 text-orange-400 border border-orange-500/20">
-                      {trainer.role}
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      Active since {formatDate(trainer.joinedAt)}
-                    </span>
-                  </div>
-                </div>
+              <div>
+                <h4 className="break-words font-semibold">{trainer.name}</h4>
+                {trainer.email && <p className="break-all text-sm text-staff-muted">{trainer.email}</p>}
+                <p className="text-sm text-staff-muted">{trainer.role}</p>
+                <p className="text-sm text-staff-muted">Active since {new Date(trainer.joinedAt).toLocaleDateString(undefined, {
+                  year: 'numeric', month: 'short', day: 'numeric',
+                })}</p>
               </div>
-
-              {/* Assignment Stats & Actions */}
-              <div className="flex items-center justify-between gap-3 pt-2">
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                    Assigned Members ({trainer.assignedMemberCount})
-                  </h4>
-                  <p className="text-[11px] text-slate-400">
-                    Active client caseload managed by this trainer
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenAssignModal}
-                  className="min-h-[44px] px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Assign Member</span>
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-semibold">Assigned Members ({trainer.assignedMemberCount})</h4>
+                <Button ref={assignButton} type="button" onClick={onOpenAssignModal}>Assign Member</Button>
               </div>
-
-              <AssignedMembersList members={trainer.assignedMembers} renderAction={(member) => (
-                <button
-                  type="button"
-                  onClick={() => void handleRemove(member.assignmentId)}
-                  disabled={removeMutation.isPending}
-                  className="min-h-11 rounded-lg border border-slate-700 px-3 text-xs text-slate-200 hover:text-rose-300 disabled:opacity-50"
-                >
-                  {removingId === member.assignmentId ? 'Unassigning…' : 'Unassign'}
-                </button>
+              {remove.isError && <p role="alert" className="text-sm text-staff-danger">Unable to unassign this member. Try again.</p>}
+              <AssignedMembersList members={trainer.assignedMembers} renderAction={member => (
+                <Button type="button" variant="outline" disabled={remove.isPending}
+                  onClick={() => {
+                    setRemovingId(member.assignmentId);
+                    remove.mutate(member.assignmentId, { onSuccess: onAssignmentChange });
+                  }}>
+                  {remove.isPending && removingId === member.assignmentId ? 'Unassigning…' : 'Unassign'}
+                </Button>
               )} />
             </>
           )}
         </div>
-      </div>
-    </div>
+      )}
+    </Drawer>
   );
-};
+}

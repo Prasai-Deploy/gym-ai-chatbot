@@ -71,7 +71,7 @@ export const getHistory = async (req: Request, res: Response, next: NextFunction
     const callerRole = getRole(req);
     const isStaff = ['Platform Super Admin', 'Organization Owner', 'Gym Manager', 'Front Desk', 'Trainer'].includes(callerRole);
 
-    const memberId = req.query.memberId === undefined ? undefined : z.string().uuid().safeParse(req.query.memberId);
+    const memberId = req.query.memberId === undefined ? undefined : z.guid().safeParse(req.query.memberId);
     if (memberId && (!memberId.success || req.query.userId !== undefined)) throw new ValidationError('Provide one valid member identifier.');
     let targetUserId = req.query.userId as string | undefined;
 

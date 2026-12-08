@@ -5,8 +5,8 @@ import { z } from 'zod';
 
 const checkInInput = z.object({
   userId: z.string().min(1).nullish(),
-  memberId: z.string().uuid().nullish(),
-  locationId: z.string().uuid().nullish(),
+  memberId: z.guid().nullish(),
+  locationId: z.guid().nullish(),
 }).refine(value => !(value.memberId && value.userId), 'Provide one member identifier.');
 
 export class AttendanceService {

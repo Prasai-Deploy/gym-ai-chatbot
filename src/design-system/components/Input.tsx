@@ -24,7 +24,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({
   const inputId = id || generatedId;
 
   return (
-    <div className="w-full flex flex-col gap-1.5">
+    <div className="ds-field w-full flex flex-col gap-1.5">
       {label && (
         <label
           htmlFor={inputId}
@@ -45,6 +45,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({
           ref={ref}
           id={inputId}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
           className={cn(
             'w-full min-h-[44px] bg-[#11141D] text-white placeholder-slate-500 text-sm rounded-xl border px-4 py-2.5 transition-all duration-200 focus:outline-none focus:ring-2 disabled:opacity-40 disabled:cursor-not-allowed',
             error 
@@ -65,11 +66,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({
       </div>
 
       {error ? (
-        <span className="text-xs text-red-400 font-medium flex items-center gap-1">
+        <span className="ds-field-error text-xs text-red-400 font-medium flex items-center gap-1">
           {error}
         </span>
       ) : helperText ? (
-        <span className="text-xs text-slate-500">{helperText}</span>
+        <span className="ds-muted text-xs text-slate-500">{helperText}</span>
       ) : null}
     </div>
   );

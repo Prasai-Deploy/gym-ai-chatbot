@@ -25,7 +25,7 @@ export * from './components/AttendanceCheckInSearch';
 export * from './components/ActiveMembersList';
 export * from './components/AttendanceActivityFeed';
 export * from './components/TrainerDetailDrawer';
-export * from './components/AssignMemberModal';
+export * from './components/AssignMemberForm';
 export * from './components/analytics/AnalyticsTimeWindowSelector';
 export * from './components/analytics/MemberAnalyticsCard';
 export * from './components/analytics/AttendanceAnalyticsCard';

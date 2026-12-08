@@ -1,12 +1,9 @@
-import React, { useState } from 'react';
-import { OwnerHeader } from '../components/OwnerHeader';
-import { OwnerNav } from '../components/OwnerNav';
+import React, { useRef, useState } from 'react';
 import { OwnerMemberFilters } from '../components/OwnerMemberFilters';
 import { OwnerMemberTable } from '../components/OwnerMemberTable';
 import { OwnerMemberPagination } from '../components/OwnerMemberPagination';
 import { OwnerMemberDetailDrawer } from '../components/OwnerMemberDetailDrawer';
 import { useOwnerMembers } from '../hooks/useOwnerMembers';
-import { useOwnerOverview } from '../hooks/useOwnerOverview';
 import { EmptyState } from '../../../design-system/components/EmptyState';
 import { Users, AlertCircle, RefreshCw } from '../../../design-system/icons';
 import { Drawer } from '../../../design-system/components/Drawer';
@@ -14,7 +11,6 @@ import { Button } from '../../../design-system/components/Button';
 import { MemberCsvImport, MemberOnboardingForm } from '../../../design-system/owner/MemberOnboarding';
 
 export const OwnerMembersPage: React.FC = () => {
-  const { data: overview } = useOwnerOverview();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'trial' | 'inactive'>('all');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -23,10 +19,8 @@ export const OwnerMembersPage: React.FC = () => {
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const memberDrawerTrigger = useRef<HTMLElement | null>(null);
   const [onboarding, setOnboarding] = useState<'add' | 'import' | null>(null);
-
-  const primaryLocation =
-    overview?.locations?.find((l) => l.is_primary)?.name || overview?.locations?.[0]?.name;
 
   const { data, isLoading, isError, error, refetch } = useOwnerMembers({
     page,
@@ -51,7 +45,8 @@ export const OwnerMembersPage: React.FC = () => {
     setPage(1);
   };
 
-  const handleSelectMember = (memberId: string) => {
+  const handleSelectMember = (memberId: string, trigger: HTMLElement) => {
+    memberDrawerTrigger.current = trigger;
     setSelectedMemberId(memberId);
     setIsDrawerOpen(true);
   };
@@ -65,26 +60,17 @@ export const OwnerMembersPage: React.FC = () => {
   const pagination = data?.pagination || { total: 0, page: 1, limit, totalPages: 0 };
 
   return (
-    <div className="min-h-screen bg-[#050608] text-white flex flex-col font-sans selection:bg-orange-500/30 selection:text-orange-200">
-      {/* Level 0: Gym Owner Master Header & Identity */}
-      <OwnerHeader
-        organizationName={overview?.organization?.name || ''}
-        primaryLocationName={primaryLocation}
-        totalLocations={overview?.locations?.length}
-      />
-
-      {/* Navigation Bar */}
-      <OwnerNav />
+    <div className="min-w-0">
 
       {/* Main Content Workspace */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
+      <main className="staff-page flex flex-col gap-6">
         {/* Page Title & Subtitle */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            <h1 className="staff-page-heading">
               Member Directory
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="mt-2 text-sm text-staff-muted">
               Organization member roster and facility attendance logs.
             </p>
           </div>
@@ -107,20 +93,20 @@ export const OwnerMembersPage: React.FC = () => {
 
         {/* Content State: Error / Empty / Table */}
         {isError ? (
-          <div className="p-6 rounded-2xl bg-red-500/[0.04] border border-red-500/20 flex flex-col items-center justify-center text-center gap-3 my-4">
-            <div className="p-3 rounded-xl bg-red-500/10 text-red-400">
+          <div className="p-6 rounded-2xl bg-staff-danger/10 border border-staff-danger/25 flex flex-col items-center justify-center text-center gap-3 my-4">
+            <div className="p-3 rounded-xl bg-staff-danger/10 text-staff-danger">
               <AlertCircle className="w-6 h-6" />
             </div>
             <div className="flex flex-col gap-1">
-              <h2 className="text-sm font-bold text-white">Unable to Load Member Directory</h2>
-              <p className="text-xs text-slate-400 max-w-sm">
+              <h2 className="text-sm font-bold text-staff-text">Unable to Load Member Directory</h2>
+              <p className="text-xs text-staff-muted max-w-sm">
                 {(error as any)?.message || 'A network or authorization error occurred while retrieving members.'}
               </p>
             </div>
             <button
               type="button"
               onClick={() => refetch()}
-              className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white text-xs font-bold border border-white/[0.1] transition-all"
+              className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-staff-subtle hover:bg-staff-subtle text-staff-text text-xs font-bold border border-staff-line transition-all"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Retry Request</span>
@@ -130,8 +116,10 @@ export const OwnerMembersPage: React.FC = () => {
           searchQuery || statusFilter !== 'all' || roleFilter !== 'all' ? (
             <EmptyState
               title="No Matching Members"
-              description={`No members match your current query "${searchQuery || statusFilter}". Try adjusting your filters.`}
-              icon={<Users className="w-8 h-8 text-slate-500" />}
+              description={searchQuery.trim()
+                ? 'No members match your search and filters. Try changing your search or clearing the filters.'
+                : 'No members match the selected filters. Clear the filters to see the full directory.'}
+              icon={<Users className="w-8 h-8 text-staff-muted" />}
               actionLabel="Clear Filters"
               onAction={() => {
                 setSearchQuery('');
@@ -144,7 +132,7 @@ export const OwnerMembersPage: React.FC = () => {
             <EmptyState
               title="No Members Yet"
               description="Add a member or import your gym roster."
-              icon={<Users className="w-8 h-8 text-slate-500" />}
+              icon={<Users className="w-8 h-8 text-staff-muted" />}
             />
           )
         ) : (
@@ -172,6 +160,7 @@ export const OwnerMembersPage: React.FC = () => {
       <OwnerMemberDetailDrawer
         memberId={selectedMemberId}
         isOpen={isDrawerOpen}
+        returnFocusRef={memberDrawerTrigger}
         onClose={handleCloseDrawer}
       />
       <Drawer isOpen={onboarding !== null} onClose={() => setOnboarding(null)}

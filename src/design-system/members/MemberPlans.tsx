@@ -9,7 +9,7 @@ const prompts = {
   workout: 'Include training days, exercises, sets, reps and rest.',
   diet: 'Include meals, portions and any food preferences discussed with the member.',
 };
-const field = 'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white focus-visible:outline focus-visible:outline-orange-400';
+const field = 'mt-1 w-full rounded-lg border border-staff-line bg-staff-surface px-3 py-2.5 text-staff-text focus-visible:outline focus-visible:outline-staff-accent-text';
 
 function PlanEditor({ kind, plan, save }: {
   kind: MemberPlanKind;
@@ -53,9 +53,9 @@ function PlanEditor({ kind, plan, save }: {
   }
 
   return (
-    <section aria-labelledby={heading} className="min-w-0 space-y-3 rounded-lg border border-slate-800 p-3 sm:p-4">
-      <h3 id={heading} className="font-semibold text-white">{labels[kind]}</h3>
-      {saved && <p role="status" className="text-sm text-emerald-300">Plan saved.</p>}
+    <section aria-labelledby={heading} className="min-w-0 space-y-3 rounded-lg border border-staff-line p-3 sm:p-4">
+      <h3 id={heading} className="font-semibold text-staff-text">{labels[kind]}</h3>
+      {saved && <p role="status" className="text-sm text-staff-positive">Plan saved.</p>}
       {draft ? (
         <form onSubmit={submit} aria-labelledby={heading} className="space-y-3 text-sm">
           <label className="block">
@@ -69,9 +69,9 @@ function PlanEditor({ kind, plan, save }: {
               aria-describedby={hint} disabled={pending}
               onChange={event => setDraft({ ...draft, instructions: event.target.value })} />
           </label>
-          <p id={hint} className="text-slate-400">{prompts[kind]}</p>
-          {stale && <p role="alert" className="text-amber-300">A newer version has been saved. Copy your draft if needed, then close it to review the saved plan.</p>}
-          {error && !stale && <p role="alert" className="text-rose-300">{error}</p>}
+          <p id={hint} className="text-staff-muted">{prompts[kind]}</p>
+          {stale && <p role="alert" className="text-staff-warning">A newer version has been saved. Copy your draft if needed, then close it to review the saved plan.</p>}
+          {error && !stale && <p role="alert" className="text-staff-danger">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending || stale}>{pending ? 'Saving…' : 'Save plan'}</Button>
             <Button type="button" variant="outline" disabled={pending} onClick={() => setDraft(null)}>
@@ -84,12 +84,12 @@ function PlanEditor({ kind, plan, save }: {
           {plan ? (
             <>
               <p className="break-words text-sm font-semibold">{plan.title}</p>
-              <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{plan.instructions}</p>
-              <p className="text-xs text-slate-400">Revision {plan.revision} · Updated <time dateTime={plan.updatedAt}>
+              <p className="whitespace-pre-wrap break-words text-sm text-staff-text">{plan.instructions}</p>
+              <p className="text-xs text-staff-muted">Revision {plan.revision} · Updated <time dateTime={plan.updatedAt}>
                 {new Date(plan.updatedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
               </time></p>
             </>
-          ) : <p className="text-sm text-slate-400">No {labels[kind].toLowerCase()} saved.</p>}
+          ) : <p className="text-sm text-staff-muted">No {labels[kind].toLowerCase()} saved.</p>}
           <Button type="button" variant="outline" onClick={edit}>{plan ? 'Edit ' : 'Add '}{labels[kind].toLowerCase()}</Button>
         </>
       )}
@@ -109,10 +109,10 @@ export function MemberPlans({ memberId, actorId, organizationId }: {
     queryFn: async () => (await memberPlansApi.list(memberId)).data,
     retry: false,
   });
-  if (plans.isPending) return <p role="status" className="text-sm text-slate-400">Loading plans…</p>;
+  if (plans.isPending) return <p role="status" className="text-sm text-staff-muted">Loading plans…</p>;
   if (plans.isError) return (
     <div className="space-y-2">
-      <p role="alert" className="text-sm text-rose-300">{plans.error.message}</p>
+      <p role="alert" className="text-sm text-staff-danger">{plans.error.message}</p>
       <Button type="button" variant="outline" onClick={() => void plans.refetch()}>Retry</Button>
     </div>
   );

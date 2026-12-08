@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
 import { RefreshCw, AlertCircle, BarChart3, TrendingUp, ShieldAlert } from 'lucide-react';
-import { OwnerHeader } from '../components/OwnerHeader';
-import { OwnerNav } from '../components/OwnerNav';
-import { useOwnerOverview } from '../hooks/useOwnerOverview';
 import { useOwnerAnalytics } from '../hooks/useOwnerAnalytics';
 import { TimeWindow } from '../../../api/analyticsApi';
 import { AnalyticsTimeWindowSelector } from '../components/analytics/AnalyticsTimeWindowSelector';
@@ -15,12 +12,6 @@ import { GymExportPanel } from '../../../design-system/owner/GymExportPanel';
 export const OwnerAnalyticsPage: React.FC = () => {
   const [window, setWindow] = useState<TimeWindow>('30d');
 
-  // Load organization header context
-  const {
-    data: overviewData,
-    isLoading: isOverviewLoading,
-  } = useOwnerOverview();
-
   // Load analytics telemetry
   const {
     data: analyticsData,
@@ -31,39 +22,19 @@ export const OwnerAnalyticsPage: React.FC = () => {
     isFetching,
   } = useOwnerAnalytics(window);
 
-  const primaryLocation =
-    overviewData?.locations?.find((l) => l.is_primary)?.name ||
-    overviewData?.locations?.[0]?.name;
-
   const periodText = analyticsData?.period
     ? `${analyticsData.period.from} to ${analyticsData.period.to} (${analyticsData.period.days} days)`
     : undefined;
 
   return (
-    <div className="min-h-screen bg-[#050608] text-white flex flex-col font-sans selection:bg-orange-500/30 selection:text-orange-200">
-      {/* 1. Header with Organization Identity */}
-      <OwnerHeader
-        organizationName={overviewData?.organization?.name || 'Facility'}
-        primaryLocationName={primaryLocation}
-        totalLocations={overviewData?.locations?.length}
-      />
-
-      {/* 2. Canonical Owner Navigation */}
-      <OwnerNav />
+    <div className="min-w-0">
 
       {/* 3. Main Analytics Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-7">
+      <main className="staff-page space-y-6">
         {/* Page Title & Refresh Control */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-orange-500 bg-orange-500/10 px-2.5 py-1 rounded border border-orange-500/20">
-                Gym Trends
-              </span>
-              <span className="text-xs text-slate-500">•</span>
-              <span className="text-xs text-slate-400">Activity & Member Reports</span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-1">
+            <h1 className="staff-page-heading">
               Gym Analytics & Trends
             </h1>
           </div>
@@ -73,9 +44,9 @@ export const OwnerAnalyticsPage: React.FC = () => {
               type="button"
               onClick={() => refetch()}
               disabled={isFetching}
-              className="min-h-[44px] px-4 py-2 bg-[#0a0d14] hover:bg-slate-800 border border-white/[0.06] text-slate-300 text-xs font-semibold rounded-xl transition-colors flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-orange-500/50 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 bg-staff-surface hover:bg-staff-subtle border border-staff-line text-staff-muted text-xs font-semibold rounded-xl transition-colors flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-staff-accent-text cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-orange-500' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-staff-accent-text' : ''}`} />
               <span>{isFetching ? 'Refreshing...' : 'Refresh'}</span>
             </button>
           </div>
@@ -95,7 +66,7 @@ export const OwnerAnalyticsPage: React.FC = () => {
         {isError && (
           <div
             role="alert"
-            className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-between gap-3"
+            className="p-4 rounded-2xl bg-staff-danger/10 border border-staff-danger/25 text-staff-danger flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-3">
               <AlertCircle className="w-5 h-5 shrink-0" />
@@ -103,7 +74,7 @@ export const OwnerAnalyticsPage: React.FC = () => {
                 <span className="text-xs font-bold block">
                   Failed to load gym analytics
                 </span>
-                <span className="text-xs text-red-300/80 block">
+                <span className="text-xs text-staff-danger block">
                   {(error as any)?.message ||
                     'Database query error or unauthorized organization tenant context.'}
                 </span>
@@ -112,7 +83,7 @@ export const OwnerAnalyticsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => refetch()}
-              className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-white text-xs font-bold transition-colors cursor-pointer"
+              className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-staff-danger/10 hover:bg-staff-danger/10 text-staff-text text-xs font-bold transition-colors cursor-pointer"
             >
               Retry
             </button>
@@ -121,10 +92,10 @@ export const OwnerAnalyticsPage: React.FC = () => {
 
         {/* Loading State Skeleton */}
         {isAnalyticsLoading && (
-          <div className="space-y-6 animate-pulse">
-            <div className="h-44 bg-[#0a0d14] rounded-2xl border border-white/[0.06]" />
-            <div className="h-64 bg-[#0a0d14] rounded-2xl border border-white/[0.06]" />
-            <div className="h-64 bg-[#0a0d14] rounded-2xl border border-white/[0.06]" />
+          <div className="space-y-6 motion-safe:animate-pulse" role="status" aria-label="Loading gym analytics">
+            <div className="h-44 bg-staff-subtle rounded-2xl border border-staff-line" />
+            <div className="h-64 bg-staff-subtle rounded-2xl border border-staff-line" />
+            <div className="h-64 bg-staff-subtle rounded-2xl border border-staff-line" />
           </div>
         )}
 

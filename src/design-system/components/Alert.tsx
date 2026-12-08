@@ -34,14 +34,14 @@ export const Alert: React.FC<AlertProps> = ({
   };
 
   return (
-    <div className={cn('flex items-start gap-3 p-4 rounded-2xl border transition-all', variantStyles[variant], className)} role="alert">
+    <div data-variant={variant} className={cn('ds-alert flex items-start gap-3 p-4 rounded-2xl border transition-all', variantStyles[variant], className)} role="alert">
       {icons[variant]}
       <div className="flex-1 flex flex-col gap-0.5">
-        {title && <span className="text-sm font-bold text-white tracking-tight">{title}</span>}
+        {title && <span className="ds-text text-sm font-bold text-white tracking-tight">{title}</span>}
         <div className="text-xs leading-relaxed opacity-90">{children}</div>
       </div>
       {onDismiss && (
-        <button type="button" onClick={onDismiss} className="p-1 hover:bg-white/10 rounded-lg text-current">
+        <button type="button" aria-label="Dismiss alert" onClick={onDismiss} className="p-1 hover:bg-white/10 rounded-lg text-current">
           <X className="w-4 h-4" />
         </button>
       )}

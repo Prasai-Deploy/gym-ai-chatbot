@@ -69,7 +69,7 @@ export class BillingController {
       const userId = user.id;
       const parsed = CreateCheckoutDTO.safeParse(req.body);
       if (!parsed.success) {
-        throw new ValidationError(parsed.error.errors[0].message);
+        throw new ValidationError(parsed.error.issues[0].message);
       }
 
       const result = await this.service.createRazorpayCheckout(
@@ -95,7 +95,7 @@ export class BillingController {
       const userId = (req as any).user.id;
       const parsed = VerifyRazorpayPaymentDTO.safeParse(req.body);
       if (!parsed.success) {
-        throw new ValidationError(parsed.error.errors[0].message);
+        throw new ValidationError(parsed.error.issues[0].message);
       }
 
       const result = await this.service.verifyRazorpayPayment(userId, parsed.data);

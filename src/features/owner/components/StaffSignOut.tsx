@@ -20,10 +20,10 @@ export function StaffSignOut() {
 
   return (
     <div>
-      <button type="button" disabled={pending} onClick={signOut} className="min-h-11 whitespace-nowrap rounded-lg border border-slate-700 px-3 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-50">
+      <button type="button" disabled={pending} onClick={signOut} className="owner-sign-out min-h-11 whitespace-nowrap rounded-lg border border-staff-line px-3 text-sm text-staff-text hover:bg-staff-subtle disabled:opacity-50">
         {pending ? 'Signing out…' : 'Sign out'}
       </button>
-      {failed && <p role="alert" className="text-sm text-red-300">Unable to sign out. Please try again.</p>}
+      {failed && <p role="alert" className="owner-sign-out-error text-sm text-staff-danger">Unable to sign out. Please try again.</p>}
     </div>
   );
 }

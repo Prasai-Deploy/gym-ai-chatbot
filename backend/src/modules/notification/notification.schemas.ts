@@ -17,7 +17,7 @@ export const listNotificationsQuerySchema = z.object({
 });
 
 export const markReadParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 export type ListNotificationsQueryInput = z.infer<typeof listNotificationsQuerySchema>;

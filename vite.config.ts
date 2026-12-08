@@ -5,18 +5,24 @@ import { defineConfig, loadEnv } from 'vite';
 // VitePWA intentionally disabled — re-enable once auth/cache issues are resolved
 // import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '.', '');
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, '.', ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'STRIVA_DEV_API_ORIGIN', 'PORT']);
+  if (command === 'build' && (!env.VITE_SUPABASE_URL?.trim() || !env.VITE_SUPABASE_ANON_KEY?.trim())) {
+    throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for the intended frontend build environment.');
+  }
+  const localApiOrigin = env.STRIVA_DEV_API_ORIGIN || `http://127.0.0.1:${env.PORT || '8080'}`;
   return {
+    envPrefix: [],
+    define: {
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL ?? ''),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(env.VITE_SUPABASE_ANON_KEY ?? ''),
+    },
     plugins: [
       react(),
       tailwindcss(),
       // VitePWA disabled — no service worker generated
     ],
     base: '/',
-    define: {
-      'process.env.SUPABASE_URL': JSON.stringify(env.SUPABASE_URL),
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
@@ -24,9 +30,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       proxy: {
-        '/api/v1': 'http://localhost:5000',
-        '/api': 'http://localhost:5000',
-        '/health': 'http://localhost:5000',
+        '/api': localApiOrigin,
+        '/health': localApiOrigin,
       },
       hmr: process.env.DISABLE_HMR !== 'true',
     },

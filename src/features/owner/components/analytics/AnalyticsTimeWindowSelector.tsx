@@ -22,12 +22,12 @@ export const AnalyticsTimeWindowSelector: React.FC<Props> = ({
   disabled = false,
 }) => {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0a0d14] p-3 rounded-2xl border border-white/[0.06]">
-      <div className="flex items-center gap-2 text-xs text-slate-400">
-        <Calendar className="w-4 h-4 text-orange-500 shrink-0" />
-        <span className="font-semibold text-slate-300">Analytical Window:</span>
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-staff-surface p-3 rounded-2xl border border-staff-line">
+      <div className="flex items-center gap-2 text-xs text-staff-muted">
+        <Calendar className="w-4 h-4 text-staff-accent-text shrink-0" />
+        <span className="font-semibold text-staff-muted">Analytical Window:</span>
         {periodText && (
-          <span className="text-[11px] font-mono text-slate-400 bg-white/[0.04] px-2 py-0.5 rounded-lg border border-white/[0.06]">
+          <span className="text-[11px] font-mono text-staff-muted bg-staff-subtle px-2 py-0.5 rounded-lg border border-staff-line">
             {periodText}
           </span>
         )}
@@ -36,7 +36,7 @@ export const AnalyticsTimeWindowSelector: React.FC<Props> = ({
       <div
         role="tablist"
         aria-label="Select Analytics Time Window"
-        className="flex items-center gap-1.5 bg-[#050608] p-1 rounded-xl border border-white/[0.05]"
+        className="flex items-center gap-1.5 bg-staff-surface p-1 rounded-xl border border-staff-line"
       >
         {WINDOW_OPTIONS.map((opt) => {
           const isSelected = selectedWindow === opt.id;
@@ -47,10 +47,10 @@ export const AnalyticsTimeWindowSelector: React.FC<Props> = ({
               aria-selected={isSelected}
               disabled={disabled}
               onClick={() => onChange(opt.id)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-orange-500/50 ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-staff-accent-text ${
                 isSelected
-                  ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
-                  : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                  ? 'bg-staff-accent text-staff-text shadow-md shadow-staff-text/5'
+                  : 'text-staff-muted hover:text-staff-text hover:bg-staff-subtle'
               } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
               title={opt.description}
             >

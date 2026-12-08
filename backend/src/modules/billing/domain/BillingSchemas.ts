@@ -98,7 +98,7 @@ export const CreateCheckoutDTO = z.object({
 export type CreateCheckoutDTOType = z.infer<typeof CreateCheckoutDTO>;
 
 export const VerifyRazorpayPaymentDTO = z.object({
-  checkout_id: z.string().uuid().optional(),
+  checkout_id: z.guid().optional(),
   razorpay_payment_id: ProviderPaymentId,
   razorpay_subscription_id: ProviderSubscriptionId,
   razorpay_signature: z.string().regex(/^[a-fA-F0-9]{64}$/),
@@ -122,7 +122,7 @@ export const RazorpaySubscriptionSchema = z.object({
   created_at: ProviderTimestamp.optional(),
   ended_at: ProviderTimestamp.nullish(),
   notes: z.union([
-    z.object({ checkout_id: z.string().uuid().optional(), user_id: z.string().optional() }),
+    z.object({ checkout_id: z.guid().optional(), user_id: z.string().optional() }),
     z.tuple([]),
   ]).transform((notes) => Array.isArray(notes) ? undefined : notes).optional(),
 });

@@ -66,9 +66,9 @@ export function AuthCallback() {
   }, [navigate, recovery, rehydrate]);
 
   return (
-    <div className="min-h-screen bg-[#050608] flex flex-col items-center justify-center gap-3 select-none">
-      <div className="w-8 h-8 border-2 border-orange-500/20 border-t-orange-500 rounded-full animate-spin" />
-      <span className="text-xs font-semibold text-slate-400 font-sans tracking-wide">
+    <div className="staff-auth bg-staff-canvas flex flex-col items-center justify-center gap-3 select-none" role="status">
+      <div className="h-8 w-8 rounded-full border-2 border-staff-line border-t-staff-accent-strong motion-safe:animate-spin" aria-hidden="true" />
+      <span className="text-xs font-semibold text-staff-muted font-sans tracking-wide">
         Authenticating with STRIVA...
       </span>
     </div>

@@ -29,7 +29,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
   const selectId = id || generatedId;
 
   return (
-    <div className="w-full flex flex-col gap-1.5">
+    <div className="ds-field w-full flex flex-col gap-1.5">
       {label && (
         <label
           htmlFor={selectId}
@@ -44,6 +44,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
           ref={ref}
           id={selectId}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
           className={cn(
             'w-full bg-slate-900/80 text-white text-sm rounded-xl border px-4 py-2.5 pr-10 appearance-none transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-orange-500/50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer',
             error ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500/30' : 'border-white/10 hover:border-white/20 focus:border-orange-500',
@@ -64,9 +65,9 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
       </div>
 
       {error ? (
-        <span className="text-xs text-red-400 font-medium">{error}</span>
+        <span className="ds-field-error text-xs text-red-400 font-medium">{error}</span>
       ) : helperText ? (
-        <span className="text-xs text-slate-500">{helperText}</span>
+        <span className="ds-muted text-xs text-slate-500">{helperText}</span>
       ) : null}
     </div>
   );

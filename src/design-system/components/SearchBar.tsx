@@ -6,6 +6,7 @@ export interface SearchBarProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  label?: string;
   onClear?: () => void;
   shortcutHint?: string;
   className?: string;
@@ -15,6 +16,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   value,
   onChange,
   placeholder = 'Search workouts, exercises, diet...',
+  label = 'Search',
   onClear,
   shortcutHint = 'Ctrl + K',
   className,
@@ -24,7 +26,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   return (
     <div
       className={cn(
-        'relative flex items-center w-full rounded-2xl bg-slate-900/90 border px-3.5 py-2.5 transition-all duration-200',
+        'ds-search relative flex items-center w-full rounded-2xl bg-slate-900/90 border px-3.5 py-2.5 transition-all duration-200',
         isFocused ? 'border-orange-500 ring-2 ring-orange-500/30 shadow-lg shadow-orange-500/10' : 'border-white/10 hover:border-white/20',
         className
       )}
@@ -33,6 +35,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
       <input
         type="text"
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setIsFocused(true)}
@@ -44,6 +47,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       {value ? (
         <button
           type="button"
+          aria-label="Clear search"
           onClick={() => {
             onChange('');
             if (onClear) onClear();

@@ -56,7 +56,7 @@ export function validateDatabaseUrl(url?: string): string {
   }
   const result = databaseUrlSchema.safeParse(url.trim());
   if (!result.success) {
-    const errorMsg = result.error.errors[0]?.message || 'Invalid DATABASE_URL configuration';
+    const errorMsg = result.error.issues[0]?.message || 'Invalid DATABASE_URL configuration';
     throw new Error(`Invalid database connection URL: ${errorMsg}`);
   }
   return result.data;
@@ -65,7 +65,7 @@ export function validateDatabaseUrl(url?: string): string {
 export const envSchema = z.object({
   STRIVA_PRODUCT_MODE: productModeSchema,
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  PORT: z.string().transform((val) => parseInt(val, 10)).default('8080'),
+  PORT: z.string().transform((val) => parseInt(val, 10)).prefault('8080'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   SUPABASE_URL: z.string().url(),
   SUPABASE_ANON_KEY: z.string().min(1),

@@ -14,7 +14,12 @@ export const CreateNutritionLogSchema = z.object({
 });
 export type CreateNutritionLogDTO = z.infer<typeof CreateNutritionLogSchema>;
 
-export const UpdateNutritionLogSchema = CreateNutritionLogSchema.partial();
+export const UpdateNutritionLogSchema = CreateNutritionLogSchema.partial().extend({
+  meal_type: CreateNutritionLogSchema.shape.meal_type.removeDefault().optional(),
+  protein_g: CreateNutritionLogSchema.shape.protein_g.removeDefault().optional(),
+  carbs_g: CreateNutritionLogSchema.shape.carbs_g.removeDefault().optional(),
+  fats_g: CreateNutritionLogSchema.shape.fats_g.removeDefault().optional(),
+});
 export type UpdateNutritionLogDTO = z.infer<typeof UpdateNutritionLogSchema>;
 
 export const AddWaterLogSchema = z.object({

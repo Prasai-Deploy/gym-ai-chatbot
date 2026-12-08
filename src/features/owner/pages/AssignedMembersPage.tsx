@@ -15,13 +15,13 @@ export function AssignedMembersPage() {
   const selected = isError ? undefined : data?.assignedMembers.find(member => member.memberId === selectedMemberId);
 
   return (
-    <main className="min-h-screen bg-slate-950 px-5 py-7 text-slate-100">
+    <main className="staff-page space-y-6">
       <div className="mx-auto max-w-3xl space-y-6">
         <header className="flex flex-wrap items-start justify-between gap-4">
-          <h1 className="text-2xl font-bold">Assigned members</h1>
+          <h1 className="staff-page-heading">Assigned members</h1>
           <StaffSignOut />
         </header>
-        {isLoading && <p role="status" className="text-slate-400">Loading assignments…</p>}
+        {isLoading && <p role="status" className="text-staff-muted">Loading assignments…</p>}
         {isError && (
           <div>
             <p role="alert">Unable to load assigned members.</p>

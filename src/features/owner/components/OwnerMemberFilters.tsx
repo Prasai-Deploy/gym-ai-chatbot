@@ -34,7 +34,7 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
           <label htmlFor="member-search" className="sr-only">
             Search members by name or email
           </label>
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-staff-muted">
             <Search className="w-4 h-4" />
           </div>
           <input
@@ -43,14 +43,14 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search member name or email..."
-            className="w-full pl-10 pr-10 min-h-[44px] rounded-xl bg-[#0B0E14] border border-white/[0.08] text-sm text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 transition-all font-sans"
+            className="w-full pl-10 pr-10 min-h-[44px] rounded-xl bg-staff-surface border border-staff-line text-sm text-staff-text placeholder-staff-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text transition-all font-sans"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Clear search"
-              className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-white transition-colors cursor-pointer"
+              className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-staff-muted hover:text-staff-text transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -59,23 +59,23 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
 
         {/* Role Filter & Counter */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl bg-[#0B0E14] border border-white/[0.08] text-xs font-sans">
-            <Filter className="w-3.5 h-3.5 text-slate-400" />
+          <div className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl bg-staff-surface border border-staff-line text-xs font-sans">
+            <Filter className="w-3.5 h-3.5 text-staff-muted" />
             <select
               value={roleFilter}
               onChange={(e) => onRoleChange(e.target.value)}
               aria-label="Filter by role"
-              className="bg-transparent text-slate-300 text-xs sm:text-sm font-semibold focus:outline-none cursor-pointer py-2"
+              className="bg-transparent text-staff-muted text-xs sm:text-sm font-semibold focus:outline-none cursor-pointer py-2"
             >
-              <option value="all" className="bg-[#0B0E14] text-white">All Roles</option>
-              <option value="Member" className="bg-[#0B0E14] text-white">Members Only</option>
-              <option value="Trainer" className="bg-[#0B0E14] text-white">Trainers</option>
-              <option value="Gym Manager" className="bg-[#0B0E14] text-white">Gym Managers</option>
-              <option value="Front Desk" className="bg-[#0B0E14] text-white">Front Desk</option>
+              <option value="all" className="bg-staff-surface text-staff-text">All Roles</option>
+              <option value="Member" className="bg-staff-surface text-staff-text">Members Only</option>
+              <option value="Trainer" className="bg-staff-surface text-staff-text">Trainers</option>
+              <option value="Gym Manager" className="bg-staff-surface text-staff-text">Gym Managers</option>
+              <option value="Front Desk" className="bg-staff-surface text-staff-text">Front Desk</option>
             </select>
           </div>
 
-          <span className="text-xs font-semibold text-slate-400 px-3 py-2 min-h-[44px] flex items-center rounded-xl bg-white/[0.03] border border-white/[0.04]">
+          <span className="text-xs font-semibold text-staff-muted px-3 py-2 min-h-[44px] flex items-center rounded-xl bg-staff-subtle border border-staff-line">
             {totalResults} {totalResults === 1 ? 'member' : 'members'}
           </span>
         </div>
@@ -90,10 +90,10 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
               key={opt.id}
               type="button"
               onClick={() => onStatusChange(opt.id)}
-              className={`px-4 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer ${
+              className={`px-4 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text cursor-pointer ${
                 isSelected
-                  ? 'bg-orange-500/15 text-orange-400 border border-orange-500/30 shadow-sm shadow-orange-500/10'
-                  : 'bg-[#0B0E14] text-slate-300 border border-white/[0.06] hover:text-white hover:border-white/[0.12]'
+                  ? 'bg-staff-accent/35 text-staff-accent-text border border-staff-accent-strong shadow-sm shadow-staff-text/5'
+                  : 'bg-staff-surface text-staff-muted border border-staff-line hover:text-staff-text hover:border-staff-line'
               }`}
             >
               {opt.label}

@@ -4,7 +4,9 @@ import { AuthProvider } from '../context/AuthContext';
 export function StaffSessionLayout() {
   return (
     <AuthProvider>
-      <Outlet />
+      <div className="staff-light">
+        <Outlet />
+      </div>
     </AuthProvider>
   );
 }

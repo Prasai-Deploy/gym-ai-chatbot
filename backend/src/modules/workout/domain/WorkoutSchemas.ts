@@ -39,20 +39,20 @@ export const CreateProgramSchema = z.object({
 export type CreateProgramDTO = z.infer<typeof CreateProgramSchema>;
 
 export const PublishProgramSchema = z.object({
-  programId: z.string().uuid(),
-  versionId: z.string().uuid(),
+  programId: z.guid(),
+  versionId: z.guid(),
 });
 
 export const PlanExerciseSchema = z.object({
-  exercise_id: z.string().uuid(),
+  exercise_id: z.guid(),
   target_sets: z.number().int().min(1).max(20),
   target_reps: z.number().int().min(1).max(100),
 });
 export const PlanScheduleSchema = z.object({ exercises: z.array(PlanExerciseSchema).min(1).max(50) })
   .refine(value => new Set(value.exercises.map(e => e.exercise_id)).size === value.exercises.length, 'Exercises must be unique');
-export const StartSessionSchema = z.object({ planId: z.string().uuid().optional(), title: z.string().trim().min(1).max(255).optional() });
+export const StartSessionSchema = z.object({ planId: z.guid().optional(), title: z.string().trim().min(1).max(255).optional() });
 export const LogSetSchema = z.object({
-  sessionId: z.string().min(1), exercise_id: z.string().uuid().nullable().optional(),
+  sessionId: z.string().min(1), exercise_id: z.guid().nullable().optional(),
   set_number: z.number().int().min(1).max(100).optional(),
   weight_kg: z.number().min(0).max(1000), reps: z.number().int().min(0).max(1000),
   rpe: z.number().min(1).max(10).nullable().optional(),

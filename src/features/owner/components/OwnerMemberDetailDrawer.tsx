@@ -14,12 +14,14 @@ interface OwnerMemberDetailDrawerProps {
   memberId: string | null;
   isOpen: boolean;
   onClose: () => void;
+  returnFocusRef: React.RefObject<HTMLElement | null>;
 }
 
 export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = ({
   memberId,
   isOpen,
   onClose,
+  returnFocusRef,
 }) => {
   const { data: member, isLoading, error } = useOwnerMemberDetail(isOpen ? memberId : null);
   const workspace = useOutletContext<StaffWorkspace>();
@@ -39,9 +41,10 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
   return (
     <Drawer
       isOpen={isOpen}
+      returnFocusRef={returnFocusRef}
       onClose={() => { setEditing(false); setPlansMemberId(null); onClose(); }}
       title={editing ? 'Edit member' : viewingPlans && member ? member.name + ' · Plans' : 'Member Profile'}
-      className="bg-[#0B0E14] border-white/[0.08]"
+      className="bg-staff-surface border-staff-line"
     >
       {isLoading ? (
         <div className="flex flex-col gap-5 pt-2">
@@ -56,8 +59,8 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
           <LoadingSkeleton variant="card" height={100} />
         </div>
       ) : error || !member ? (
-        <div className="flex flex-col items-center justify-center p-8 text-center text-slate-400 gap-3">
-          <p className="text-sm font-semibold text-white">Member information not available</p>
+        <div className="flex flex-col items-center justify-center p-8 text-center text-staff-muted gap-3">
+          <p className="text-sm font-semibold text-staff-text">Member information not available</p>
           <p className="text-xs">
             {error ? 'Failed to retrieve member details. Please verify your permissions.' : 'Member record could not be found.'}
           </p>
@@ -76,24 +79,24 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
       ) : (
         <div className="flex flex-col gap-6 font-sans">
           {/* Identity Header */}
-          <div className="flex items-start gap-4 pb-5 border-b border-white/[0.06]">
+          <div className="flex items-start gap-4 pb-5 border-b border-staff-line">
             {member.avatarUrl ? (
               <img
                 src={member.avatarUrl}
                 alt={member.name}
-                className="w-14 h-14 rounded-2xl object-cover border border-white/[0.1]"
+                className="w-14 h-14 rounded-2xl object-cover border border-staff-line"
               />
             ) : (
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-500/20 to-purple-500/20 border border-white/[0.1] flex items-center justify-center text-base font-bold text-white">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-staff-subtle to-staff-subtle border border-staff-line flex items-center justify-center text-base font-bold text-staff-text">
                 {getInitials(member.name)}
               </div>
             )}
             <div className="flex flex-col gap-1 min-w-0 flex-1">
-              <h2 className="text-base font-bold text-white tracking-tight truncate">
+              <h2 className="text-base font-bold text-staff-text tracking-tight truncate">
                 {member.name}
               </h2>
-              <p className="text-xs text-slate-400 truncate">{member.email}</p>
-              {member.phone && <p className="text-xs text-slate-400">{member.phone}</p>}
+              <p className="text-xs text-staff-muted truncate">{member.email}</p>
+              {member.phone && <p className="text-xs text-staff-muted">{member.phone}</p>}
               <MemberRenewal date={member.renewalDate} />
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <Badge
@@ -127,7 +130,7 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit member</Button>
               <Link to={`/owner/fees?member=${encodeURIComponent(member.id)}`}
-                className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 px-3 text-sm text-white hover:bg-slate-800">View fees</Link>
+                className="inline-flex min-h-11 items-center rounded-lg border border-staff-line px-3 text-sm text-staff-text hover:bg-staff-subtle">View fees</Link>
               {workspace?.role === 'Organization Owner' && (
                 <Button type="button" variant="outline" onClick={() => setPlansMemberId(member.id)}>Workout and diet plans</Button>
               )}
@@ -136,13 +139,13 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
 
           {/* Section 1: Membership & Access */}
           <div className="flex flex-col gap-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-staff-muted">
               Membership State
             </span>
-            <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3 text-xs">
+            <div className="p-4 rounded-2xl bg-staff-subtle border border-staff-line flex flex-col gap-3 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Member Since</span>
-                <span className="font-semibold text-white">
+                <span className="text-staff-muted">Member Since</span>
+                <span className="font-semibold text-staff-text">
                   {new Date(member.joinedAt).toLocaleDateString(undefined, {
                     year: 'numeric',
                     month: 'short',
@@ -152,8 +155,8 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
               </div>
               {member.locationName && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Assigned Branch</span>
-                  <span className="font-semibold text-white">{member.locationName}</span>
+                  <span className="text-staff-muted">Assigned Branch</span>
+                  <span className="font-semibold text-staff-text">{member.locationName}</span>
                 </div>
               )}
             </div>
@@ -162,23 +165,23 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
           {/* Section 2: Fitness Summary */}
           {member.fitnessSummary && (
             <div className="flex flex-col gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Dumbbell className="w-3.5 h-3.5 text-orange-400" />
+              <span className="text-[11px] font-bold uppercase tracking-wider text-staff-muted flex items-center gap-1.5">
+                <Dumbbell className="w-3.5 h-3.5 text-staff-accent-text" />
                 Fitness Overview
               </span>
-              <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3 text-xs">
+              <div className="p-4 rounded-2xl bg-staff-subtle border border-staff-line flex flex-col gap-3 text-xs">
                 {member.fitnessSummary.level && (
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Experience Level</span>
-                    <span className="font-semibold text-white capitalize">
+                    <span className="text-staff-muted">Experience Level</span>
+                    <span className="font-semibold text-staff-text capitalize">
                       {member.fitnessSummary.level}
                     </span>
                   </div>
                 )}
                 {member.fitnessSummary.primaryGoal && (
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Primary Goal</span>
-                    <span className="font-semibold text-white capitalize">
+                    <span className="text-staff-muted">Primary Goal</span>
+                    <span className="font-semibold text-staff-text capitalize">
                       {member.fitnessSummary.primaryGoal}
                     </span>
                   </div>
@@ -189,20 +192,20 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
 
           {/* Section 3: Facility Attendance Activity */}
           <div className="flex flex-col gap-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-blue-400" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-staff-muted flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-staff-info" />
               Facility Activity
             </span>
-            <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-3 text-xs">
+            <div className="p-4 rounded-2xl bg-staff-subtle border border-staff-line flex flex-col gap-3 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Total Check-ins Logged</span>
-                <span className="font-semibold text-white">
+                <span className="text-staff-muted">Total Check-ins Logged</span>
+                <span className="font-semibold text-staff-text">
                   {member.activitySummary.totalCheckIns} {member.activitySummary.totalCheckIns === 1 ? 'visit' : 'visits'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Last Facility Visit</span>
-                <span className="font-semibold text-white">
+                <span className="text-staff-muted">Last Facility Visit</span>
+                <span className="font-semibold text-staff-text">
                   {member.activitySummary.lastCheckInAt
                     ? new Date(member.activitySummary.lastCheckInAt).toLocaleDateString(undefined, {
                         month: 'short',
@@ -217,8 +220,8 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
           </div>
 
           {/* Section 4: Privacy Boundary Reassurance */}
-          <div className="p-3.5 rounded-2xl bg-slate-900/40 border border-white/[0.04] flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed">
-            <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-2xl bg-staff-subtle border border-staff-line flex items-start gap-2.5 text-[11px] text-staff-muted leading-relaxed">
+            <Shield className="w-4 h-4 text-staff-positive shrink-0 mt-0.5" />
             <span>
               <strong>Member privacy.</strong> This workspace shows gym records for this organization.
             </span>
