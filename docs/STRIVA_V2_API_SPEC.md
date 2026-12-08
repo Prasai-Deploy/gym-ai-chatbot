@@ -28,6 +28,8 @@ The supported roles are `Organization Owner`, `Trainer`, and `Platform Super Adm
 
 The workspace lists gym choices based on direct ownership and active owner or trainer membership. Staff can pass `organization_id` to select a gym and receive their role in that gym. After verification, the app sends the selected gym in `X-Organization-ID` on requests for the current workspace, including roster, attendance, fees, plans, analytics, and notifications. The server rechecks the selection and role on each request. An unassigned, suspended, or conflicting selection returns `403`.
 
+When an expired session sends staff back to sign-in, the client retains the allowed workspace route. A Fees link can retain one canonical member UUID. Access to the ledger is checked again after sign-in.
+
 ## Gym operations
 
 | Route family | Scope |
@@ -42,13 +44,17 @@ The workspace lists gym choices based on direct ownership and active owner or tr
 
 `GET /health` and `GET /api/v1/health` are health checks. Existing authorized admin exercise and workout catalog routes remain.
 
+### Trainer roster
+
+`GET /trainers` returns the roster in `data` and gym-wide coverage in `summary`. The summary contains `registeredTrainers`, `activeTrainers`, `assignedMembers`, and `unassignedMembers`. Coverage counts active enrolled members and uses distinct member IDs across valid active assignments. The optional `search` filters `data` by trainer name or email without changing `summary`. A storage failure returns an error for retry.
+
 ### Member directory
 
 `GET /api/v1/organizations/current/members` and the verified explicit-organization equivalent accept `page` (1–10,000), `limit` (1–100), `search` (literal name or email substring), `status`, and `role`. The response keeps the existing `data` array and `pagination` object. The database calculates the filtered total even when the requested page has no items. During migration rollout, a compatibility read rejects truncated results with retryable `503 GYM_DIRECTORY_UPGRADE_REQUIRED`.
 
 ### Member onboarding
 
-The member directory returns the canonical gym membership `id`, a nullable legacy `userId`, and optional `phone` and `renewalDate`. Search covers name, email, and phone. Owners and scoped platform admins manage roster records through the verified gym paths below. Substitute `/organizations/:id` for `/organizations/current` when explicitly selecting a gym.
+The member directory returns the canonical gym membership `id`, a nullable legacy `userId`, and optional `phone` and `renewalDate`. Search covers name, email, and phone. Phone lookups accept the stored international form or contiguous local digits without spaces or separators. Owners and scoped platform admins manage roster records through the verified gym paths below. Substitute `/organizations/:id` for `/organizations/current` when explicitly selecting a gym.
 
 | Method and path under `/api/v1` | Behavior |
 | --- | --- |
@@ -60,6 +66,18 @@ The member directory returns the canonical gym membership `id`, a nullable legac
 New members default to active. Membership status accepts `active` or `inactive`; renewal dates use `YYYY-MM-DD`. Matching name and contact within a gym produces `409` on a manual create or contact change. CSV import also flags a name-only match for review. Invalid data returns `400`, out-of-scope member IDs return `404` on edits, and oversized uploads return `413 CSV_TOO_LARGE`.
 
 `POST /attendance/checkin` and `GET /attendance/history` accept `memberId` or the legacy `userId`. `POST /trainers/assignments` accepts `trainerUserId` with either `memberId` or the legacy `memberUserId`. Trainer and attendance responses include the canonical member ID where available. Owner attendance analytics count accountless and linked members.
+
+### Front-desk attendance reporting
+
+The primary location's timezone defines the gym's reporting day, with the organization's branding timezone as a fallback. A day starts at local midnight and ends just before the next local midnight. Check-ins count on their check-in day. Completed visits count on their checkout day.
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /attendance/today` | `data.reportingDay` gives the local `date` (`YYYY-MM-DD`) and `timezone`. `totalCheckInsToday` and `completedVisitsToday` are separate counts. `activeSessions` and `currentlyInsideCount` include open visits from every date. `recentActivity` contains up to 30 visits with a check-in or checkout today, newest event first, with `checkedInToday` and `checkedOutToday` flags. |
+| `GET /attendance/trend` | `data.reportingDay` identifies the same gym day. `data.days` contains seven `{ date, checkIns }` rows from oldest to newest, ending today. |
+| `GET /organizations/current/overview` | `metrics.todayCheckIns` follows the gym's reporting calendar. `metrics.currentlyInFacility` counts open visits independently. |
+
+When neither timezone setting is valid, `reportingDay` and daily counts are `null`, and `recentActivity` and trend `days` are empty. Open-session reads and checkout remain available.
 
 ### Gym record exports
 
@@ -105,6 +123,8 @@ Gym owners can view and edit plans for members of their gym. Trainers can view a
 | `PUT /members/:memberId/plans/:kind` | Creates or updates the current workout or diet plan and returns it in `data`. |
 
 A save requires title (1–100 characters), instructions (1–6,000 characters), and `expectedRevision`. Use 0 to create a plan and the last returned revision to edit it. Each saved plan includes kind, title, instructions, revision, and updatedAt. An identical retry by the same staff member can recover the current saved response. A conflicting revision returns `409 MEMBER_PLAN_CONFLICT`. A nonexistent or inaccessible member returns 404. The server resolves the gym and staff identity, and the database records the actor and revision in the gym audit log.
+
+If a plan read or save confirms that access is unavailable, the client clears the cached content and closes the editor for that member. Staff can retry to recheck access from the server.
 
 ### Gym plan ledger
 

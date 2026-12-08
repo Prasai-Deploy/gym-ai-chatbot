@@ -114,7 +114,7 @@ export interface OrganizationOverviewMetrics {
   totalMembers: number;
   activeStaffCount: number;
   totalLocations: number;
-  todayCheckIns: number;
+  todayCheckIns: number | null;
   currentlyInFacility: number;
 }
 

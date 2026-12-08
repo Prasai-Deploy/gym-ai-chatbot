@@ -11,6 +11,10 @@ const prompts = {
 };
 const field = 'mt-1 w-full rounded-lg border border-staff-line bg-staff-surface px-3 py-2.5 text-staff-text focus-visible:outline focus-visible:outline-staff-accent-text';
 
+function isPlanAccessDenied(error: unknown) {
+  return [401, 403, 404].includes((error as { status?: number } | null)?.status ?? 0);
+}
+
 function PlanEditor({ kind, plan, save }: {
   kind: MemberPlanKind;
   plan?: MemberPlan;
@@ -106,13 +110,23 @@ export function MemberPlans({ memberId, actorId, organizationId }: {
   const key = ['staff', 'member-plans', actorId, organizationId, memberId] as const;
   const plans = useQuery({
     queryKey: key,
-    queryFn: async () => (await memberPlansApi.list(memberId)).data,
+    queryFn: async () => {
+      try {
+        return (await memberPlansApi.list(memberId)).data;
+      } catch (error) {
+        if (isPlanAccessDenied(error)) return null;
+        throw error;
+      }
+    },
     retry: false,
   });
+  const savedPlans = plans.data;
   if (plans.isPending) return <p role="status" className="text-sm text-staff-muted">Loading plans…</p>;
-  if (plans.isError) return (
+  if (plans.isError || savedPlans == null) return (
     <div className="space-y-2">
-      <p role="alert" className="text-sm text-staff-danger">{plans.error.message}</p>
+      <p role="alert" className="text-sm text-staff-danger">
+        {savedPlans === null ? 'Member plans are unavailable.' : plans.error?.message}
+      </p>
       <Button type="button" variant="outline" onClick={() => void plans.refetch()}>Retry</Button>
     </div>
   );
@@ -120,16 +134,21 @@ export function MemberPlans({ memberId, actorId, organizationId }: {
   return (
     <div className="space-y-3">
       {kinds.map(kind => (
-        <PlanEditor key={kind} kind={kind} plan={plans.data.find(plan => plan.kind === kind)}
+        <PlanEditor key={kind} kind={kind} plan={savedPlans.find(plan => plan.kind === kind)}
           save={async draft => {
             try {
               const { data } = await memberPlansApi.save(memberId, kind, draft);
-              await queryClient.cancelQueries({ queryKey: key });
-              queryClient.setQueryData<MemberPlan[]>(key, previous => [
-                ...(previous ?? []).filter(plan => plan.kind !== kind), data,
+              await queryClient.cancelQueries({ queryKey: key, exact: true });
+              queryClient.setQueryData<MemberPlan[] | null>(key, previous => previous && [
+                ...previous.filter(plan => plan.kind !== kind), data,
               ]);
             } catch (error) {
-              if ([404, 409].includes((error as { status?: number })?.status ?? 0)) await plans.refetch();
+              if (isPlanAccessDenied(error)) {
+                await queryClient.cancelQueries({ queryKey: key, exact: true });
+                queryClient.setQueryData<MemberPlan[] | null>(key, null);
+              } else if ((error as { status?: number } | null)?.status === 409) {
+                await plans.refetch();
+              }
               throw error;
             }
           }} />

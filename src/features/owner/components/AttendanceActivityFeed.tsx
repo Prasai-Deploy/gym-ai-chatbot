@@ -1,19 +1,21 @@
 import React from 'react';
 import { History, ArrowDownRight, ArrowUpRight, Clock, MapPin } from 'lucide-react';
-import { TodayAttendanceItem } from '../../../api/attendanceApi';
+import type { TodayAttendanceActivity } from '../../../api/attendanceApi';
 
 interface AttendanceActivityFeedProps {
-  activity: TodayAttendanceItem[];
+  activity: TodayAttendanceActivity[];
+  timezone: string;
   isLoading: boolean;
 }
 
 export const AttendanceActivityFeed: React.FC<AttendanceActivityFeedProps> = ({
   activity,
+  timezone,
   isLoading,
 }) => {
   const formatTime = (isoString: string) => {
     try {
-      return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return new Date(isoString).toLocaleTimeString(undefined, { timeZone: timezone, hour: '2-digit', minute: '2-digit' });
     } catch {
       return '';
     }
@@ -28,7 +30,7 @@ export const AttendanceActivityFeed: React.FC<AttendanceActivityFeedProps> = ({
             Today's Attendance Activity
           </h2>
           <p className="text-xs text-staff-muted mt-1">
-            Chronological audit stream of facility check-ins and check-outs today.
+            Recent check-ins and checkouts · {timezone}
           </p>
         </div>
         <span className="text-xs text-staff-muted font-mono">
@@ -68,11 +70,11 @@ export const AttendanceActivityFeed: React.FC<AttendanceActivityFeedProps> = ({
                   <div className="min-w-0 truncate">
                     <p className="text-staff-text font-medium truncate">{item.name}</p>
                     <div className="flex items-center gap-2 text-[11px] text-staff-muted mt-0.5">
-                      <span>In {formatTime(item.checkInTime)}</span>
-                      {isCompleted && item.checkOutTime && (
+                      {item.checkedInToday && <time dateTime={item.checkInTime}>In {formatTime(item.checkInTime)}</time>}
+                      {item.checkedOutToday && item.checkOutTime && (
                         <>
-                          <span>•</span>
-                          <span>Out {formatTime(item.checkOutTime)}</span>
+                          {item.checkedInToday && <span aria-hidden="true">•</span>}
+                          <time dateTime={item.checkOutTime}>Out {formatTime(item.checkOutTime)}</time>
                           {item.durationMinutes !== null && (
                             <span className="text-staff-muted">({item.durationMinutes}m)</span>
                           )}
@@ -96,7 +98,7 @@ export const AttendanceActivityFeed: React.FC<AttendanceActivityFeedProps> = ({
                         : 'bg-staff-positive/10 text-staff-positive border border-staff-positive/25'
                     }`}
                   >
-                    {isCompleted ? 'Completed' : 'Active Inside'}
+                    {item.status === 'active' ? 'Active Inside' : item.status === 'no_show' ? 'No show' : item.status}
                   </span>
                 </div>
               </div>

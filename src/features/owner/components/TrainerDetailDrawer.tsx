@@ -40,7 +40,7 @@ export function TrainerDetailDrawer({
         <div className="grid gap-4">
           {isLoading && <p role="status">Loading trainer information…</p>}
           {isError && <div className="grid justify-items-start gap-2">
-            <p role="alert">Unable to load trainer details.</p>
+            <p role="alert">{trainer ? 'Unable to refresh trainer details. Showing the last loaded assignments.' : 'Unable to load trainer details.'}</p>
             <Button type="button" variant="outline" onClick={onRetry}>Retry</Button>
           </div>}
           {trainer && (
@@ -49,16 +49,16 @@ export function TrainerDetailDrawer({
                 <h4 className="break-words font-semibold">{trainer.name}</h4>
                 {trainer.email && <p className="break-all text-sm text-staff-muted">{trainer.email}</p>}
                 <p className="text-sm text-staff-muted">{trainer.role}</p>
-                <p className="text-sm text-staff-muted">Active since {new Date(trainer.joinedAt).toLocaleDateString(undefined, {
+                <p className="text-sm text-staff-muted">Joined {new Date(trainer.joinedAt).toLocaleDateString(undefined, {
                   year: 'numeric', month: 'short', day: 'numeric',
                 })}</p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-semibold">Assigned Members ({trainer.assignedMemberCount})</h4>
-                <Button ref={assignButton} type="button" onClick={onOpenAssignModal}>Assign Member</Button>
+                {trainer.status === 'active' && !isError && <Button ref={assignButton} type="button" onClick={onOpenAssignModal}>Assign Member</Button>}
               </div>
               {remove.isError && <p role="alert" className="text-sm text-staff-danger">Unable to unassign this member. Try again.</p>}
-              <AssignedMembersList members={trainer.assignedMembers} renderAction={member => (
+              <AssignedMembersList members={trainer.assignedMembers} renderAction={isError ? undefined : member => (
                 <Button type="button" variant="outline" disabled={remove.isPending}
                   onClick={() => {
                     setRemovingId(member.assignmentId);

@@ -20,6 +20,8 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
   onRoleChange,
   totalResults,
 }) => {
+  const membersOnly = roleFilter === 'Member';
+  const countLabel = membersOnly ? (totalResults === 1 ? 'member' : 'members') : (totalResults === 1 ? 'person' : 'people');
   const statusOptions: Array<{ id: 'all' | 'active' | 'trial' | 'inactive'; label: string }> = [
     { id: 'all', label: 'All Status' },
     { id: 'active', label: 'Active' },
@@ -32,7 +34,7 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
         {/* Search input with accessible label */}
         <div className="relative flex-1 max-w-md">
           <label htmlFor="member-search" className="sr-only">
-            Search members by name or email
+            Search by name, email or phone
           </label>
           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-staff-muted">
             <Search className="w-4 h-4" />
@@ -41,8 +43,10 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
             id="member-search"
             type="text"
             value={searchQuery}
+            maxLength={100}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search member name or email..."
+            placeholder="Name, email or phone"
+            aria-describedby="member-search-hint"
             className="w-full pl-10 pr-10 min-h-[44px] rounded-xl bg-staff-surface border border-staff-line text-sm text-staff-text placeholder-staff-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text transition-all font-sans"
           />
           {searchQuery && (
@@ -76,10 +80,12 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
           </div>
 
           <span className="text-xs font-semibold text-staff-muted px-3 py-2 min-h-[44px] flex items-center rounded-xl bg-staff-subtle border border-staff-line">
-            {totalResults} {totalResults === 1 ? 'member' : 'members'}
+            {totalResults} {countLabel}
           </span>
         </div>
       </div>
+
+      <p id="member-search-hint" className="text-xs text-staff-muted">For phone search, enter digits without spaces or punctuation.</p>
 
       {/* Status Filter Chips */}
       <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">

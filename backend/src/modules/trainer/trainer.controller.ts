@@ -16,11 +16,15 @@ export const getTrainers = async (req: Request, res: Response, next: NextFunctio
     }
 
     const callerRole = getRole(req);
-    const search = req.query.search as string | undefined;
+    const search = req.query.search;
+    if (search !== undefined && (typeof search !== 'string' || search.length > 100)) {
+      throw new ValidationError('Trainer search must be at most 100 characters.');
+    }
 
-    const trainers = await service.getTrainers(callerRole, orgId, search);
+    const { trainers, summary } = await service.getTrainers(callerRole, orgId, search);
 
-    res.json({ success: true, data: trainers });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ success: true, data: trainers, summary });
   } catch (error) {
     next(error);
   }
@@ -40,6 +44,7 @@ export const getTrainerDetail = async (req: Request, res: Response, next: NextFu
     }
 
     const callerRole = getRole(req);
+    res.set('Cache-Control', 'private, no-store');
     const detail = await service.getTrainerDetail(user.id, callerRole, orgId, trainerUserId);
 
     res.json({ success: true, data: detail });

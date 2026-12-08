@@ -31,6 +31,8 @@ jobs:
         run: node node_modules/vitest/vitest.mjs run --config src/tests/vitest.config.ts
       - name: Staff backend tests
         run: node node_modules/vitest/vitest.mjs run --config backend/tests/phase17.vitest.config.ts
+      - name: Attendance and calendar regression tests
+        run: node node_modules/vitest/vitest.mjs run --config backend/vitest.config.ts backend/tests/unit/attendanceReporting.unit.test.ts backend/tests/unit/phase16b_calendar_progress.unit.test.ts
       - name: Build the frontend and backend
         run: npm run build
       - name: Audit shipped dependencies

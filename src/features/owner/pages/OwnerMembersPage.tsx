@@ -10,10 +10,12 @@ import { Drawer } from '../../../design-system/components/Drawer';
 import { Button } from '../../../design-system/components/Button';
 import { MemberCsvImport, MemberOnboardingForm } from '../../../design-system/owner/MemberOnboarding';
 
+const defaultRole = 'Member';
+
 export const OwnerMembersPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'trial' | 'inactive'>('all');
-  const [roleFilter, setRoleFilter] = useState('all');
+  const [roleFilter, setRoleFilter] = useState(defaultRole);
   const [page, setPage] = useState(1);
   const limit = 10;
 
@@ -58,6 +60,7 @@ export const OwnerMembersPage: React.FC = () => {
 
   const members = data?.members || [];
   const pagination = data?.pagination || { total: 0, page: 1, limit, totalPages: 0 };
+  const membersOnly = roleFilter === defaultRole;
 
   return (
     <div className="min-w-0">
@@ -113,18 +116,18 @@ export const OwnerMembersPage: React.FC = () => {
             </button>
           </div>
         ) : !isLoading && members.length === 0 ? (
-          searchQuery || statusFilter !== 'all' || roleFilter !== 'all' ? (
+          searchQuery.trim() || statusFilter !== 'all' || !membersOnly ? (
             <EmptyState
-              title="No Matching Members"
+              title={membersOnly ? 'No matching members' : 'No matching people'}
               description={searchQuery.trim()
-                ? 'No members match your search and filters. Try changing your search or clearing the filters.'
-                : 'No members match the selected filters. Clear the filters to see the full directory.'}
+                ? 'Try changing your search or clearing the filters.'
+                : 'Try selecting another role or clearing the filters.'}
               icon={<Users className="w-8 h-8 text-staff-muted" />}
               actionLabel="Clear Filters"
               onAction={() => {
                 setSearchQuery('');
                 setStatusFilter('all');
-                setRoleFilter('all');
+                setRoleFilter(defaultRole);
                 setPage(1);
               }}
             />
@@ -149,6 +152,7 @@ export const OwnerMembersPage: React.FC = () => {
                 limit={limit}
                 total={pagination.total}
                 totalPages={pagination.totalPages}
+                membersOnly={membersOnly}
                 onPageChange={setPage}
               />
             )}

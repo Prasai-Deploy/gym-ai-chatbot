@@ -11,6 +11,20 @@ import {
 export class TrainerRepository {
   constructor(private readonly supabase: SupabaseClient = defaultSupabase) {}
 
+  private async readPages<Row>(
+    read: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>,
+    message: string,
+  ): Promise<Row[]> {
+    const rows: Row[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await read(offset, offset + pageSize - 1);
+      if (error || !data) throw new DatabaseError(message);
+      rows.push(...data);
+      if (data.length < pageSize) return rows;
+    }
+  }
+
   async assignGymMember(orgId: string, trainerId: string, memberId?: string, legacyUserId?: string) {
     const { data, error } = await this.supabase.rpc('assign_gym_member_trainer', {
       p_org: orgId, p_trainer: trainerId, p_member: memberId ?? null, p_user: legacyUserId ?? null,
@@ -28,71 +42,60 @@ export class TrainerRepository {
   /**
    * Retrieves all trainers for an organization with their active assigned member counts
    */
-  async getTrainers(orgId: string, search?: string): Promise<TrainerListItem[]> {
-    let query = this.supabase
-      .from('organization_members')
-      .select('id, user_id, organization_id, role, status, created_at, location_id, location:organization_locations(name)')
-      .eq('organization_id', orgId)
-      .eq('role', 'Trainer');
+  async getRoster(orgId: string) {
+    const [trainers, members] = await Promise.all([
+      this.readPages((from, to) => this.supabase.from('organization_members')
+        .select('id, user_id, role, status, created_at, location_id, location:organization_locations(name)')
+        .eq('organization_id', orgId).eq('role', 'Trainer').order('id').range(from, to), 'Unable to load trainers'),
+      this.readPages((from, to) => this.supabase.from('organization_members').select('id, user_id')
+        .eq('organization_id', orgId).eq('role', 'Member').eq('status', 'active').order('id').range(from, to),
+      'Unable to load active gym members'),
+    ]);
+    const activeTrainers = new Set(trainers.filter(trainer => trainer.status === 'active').map(trainer => trainer.user_id));
+    const assignments = activeTrainers.size ? await this.readPages((from, to) => this.supabase.from('trainer_member_assignments')
+      .select('id, trainer_user_id, member_id, member_user_id').eq('organization_id', orgId)
+      .eq('status', 'active').order('id').range(from, to), 'Unable to load trainer assignment counts') : [];
 
-    const { data: members, error } = await query;
-    if (error || !members || members.length === 0) return [];
-
-    const userIds = members.map((m: any) => m.user_id);
-
-    // Fetch trainer profile info
-    const { data: profiles } = await this.supabase
-      .from('profiles')
-      .select('id, full_name, email, avatar_url')
-      .in('id', userIds);
-
-    const profileMap = new Map<string, any>();
-    if (profiles) {
-      profiles.forEach((p: any) => profileMap.set(p.id, p));
+    const memberIds = new Set(members.map(member => member.id));
+    const linkedIds = new Map(members.filter(member => member.user_id).map(member => [member.user_id, member.id]));
+    const assignedMembers = new Set<string>();
+    const assignmentsByTrainer = new Map<string, Set<string>>();
+    for (const assignment of assignments) {
+      const memberId = assignment.member_id ?? linkedIds.get(assignment.member_user_id);
+      if (!memberId || !memberIds.has(memberId) || !activeTrainers.has(assignment.trainer_user_id)) continue;
+      let assigned = assignmentsByTrainer.get(assignment.trainer_user_id);
+      if (!assigned) assignmentsByTrainer.set(assignment.trainer_user_id, assigned = new Set());
+      assigned.add(memberId);
+      assignedMembers.add(memberId);
     }
 
-    // Fetch active assignments count per trainer
-    const { data: assignments } = await this.supabase
-      .from('trainer_member_assignments')
-      .select('trainer_user_id')
-      .eq('organization_id', orgId)
-      .eq('status', 'active');
-
-    const countMap = new Map<string, number>();
-    if (assignments) {
-      assignments.forEach((a: any) => {
-        countMap.set(a.trainer_user_id, (countMap.get(a.trainer_user_id) || 0) + 1);
-      });
+    const profileMap = new Map<string, { full_name: string | null; email: string | null; avatar_url: string | null }>();
+    const userIds = trainers.map(trainer => trainer.user_id);
+    for (let offset = 0; offset < userIds.length; offset += 100) {
+      const { data, error } = await this.supabase.from('profiles').select('id, full_name, email, avatar_url')
+        .in('id', userIds.slice(offset, offset + 100));
+      if (error || !data) throw new DatabaseError('Unable to load trainer profiles');
+      data.forEach(profile => profileMap.set(profile.id, profile));
     }
 
-    const q = (search || '').trim().toLowerCase();
-
-    const list: TrainerListItem[] = [];
-    for (const m of members) {
+    const list = trainers.map((m): TrainerListItem => {
       const profile = profileMap.get(m.user_id);
-      const name = profile?.full_name || 'Personal Trainer';
-      const email = profile?.email || '';
-
-      if (q && !name.toLowerCase().includes(q) && !email.toLowerCase().includes(q)) {
-        continue;
-      }
-
-      list.push({
+      return {
         id: m.id,
         userId: m.user_id,
-        name,
-        email,
+        name: profile?.full_name || 'Personal Trainer',
+        email: profile?.email || '',
         avatarUrl: profile?.avatar_url || null,
         role: m.role,
-        status: m.status || 'active',
+        status: m.status || 'inactive',
         joinedAt: m.created_at,
-        assignedMemberCount: countMap.get(m.user_id) || 0,
+        assignedMemberCount: assignmentsByTrainer.get(m.user_id)?.size ?? 0,
         locationId: m.location_id || null,
         locationName: (m as any).location?.name || null,
-      });
-    }
-
-    return list;
+      };
+    });
+    return { trainers: list, activeTrainers: activeTrainers.size,
+      assignedMembers: assignedMembers.size, unassignedMembers: memberIds.size - assignedMembers.size };
   }
 
   /**
@@ -105,19 +108,23 @@ export class TrainerRepository {
       .eq('organization_id', orgId)
       .eq('user_id', trainerUserId)
       .eq('role', 'Trainer')
-      .single();
+      .maybeSingle();
 
-    if (error || !member) return null;
+    if (error) throw new DatabaseError('Unable to load trainer details');
+    if (!member) return null;
 
     // Fetch trainer profile
-    const { data: profile } = await this.supabase
+    const { data: profile, error: profileError } = await this.supabase
       .from('profiles')
       .select('id, full_name, email, avatar_url')
       .eq('id', trainerUserId)
-      .single();
+      .maybeSingle();
+    if (profileError) throw new DatabaseError('Unable to load the trainer profile');
 
     const roster = await this.supabase.rpc('read_gym_trainer_roster', { p_org: orgId, p_trainer: trainerUserId });
-    if (roster.error && roster.error.code !== 'PGRST202') throw new DatabaseError('Unable to load trainer assignments');
+    if ((roster.error && roster.error.code !== 'PGRST202') || (!roster.error && !Array.isArray(roster.data))) {
+      throw new DatabaseError('Unable to load trainer assignments');
+    }
     const assignedMembers = roster.error ? await this.readLegacyRoster(orgId, trainerUserId) : roster.data as TrainerAssignedMember[];
 
     return {
@@ -128,7 +135,7 @@ export class TrainerRepository {
       email: profile?.email || '',
       avatarUrl: profile?.avatar_url || null,
       role: member.role,
-      status: member.status || 'active',
+      status: member.status || 'inactive',
       joinedAt: member.created_at,
       assignedMemberCount: assignedMembers.length,
       locationId: member.location_id || null,
@@ -253,7 +260,8 @@ export class TrainerRepository {
       .eq('id', assignmentId)
       .maybeSingle();
 
-    if (error || !data) return null;
+    if (error) throw new DatabaseError('Unable to load the trainer assignment');
+    if (!data) return null;
     return data as TrainerMemberAssignmentRecord;
   }
 
@@ -296,8 +304,10 @@ export class TrainerRepository {
       })
       .eq('organization_id', orgId)
       .eq('id', assignmentId)
+      .eq('status', 'active')
       .select();
 
-    return !error && !!data && data.length > 0;
+    if (error || !data) throw new DatabaseError('Unable to remove the trainer assignment');
+    return data.length > 0;
   }
 }

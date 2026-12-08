@@ -6,20 +6,19 @@ import { LoadingSkeleton } from '../../../design-system/components/LoadingSkelet
 import { Badge } from '../../../design-system/components/Badge';
 import { feeAmount } from '../../../design-system/owner/MemberFeeLedger';
 import { useOwnerOverview } from '../hooks/useOwnerOverview';
-import { useDashboardAnalytics } from '../hooks/useOwnerAnalytics';
-import { useTodayAttendance } from '../hooks/useOwnerAttendance';
+import { useDashboardMembership } from '../hooks/useOwnerAnalytics';
+import { useAttendanceCheckInTrend, useTodayAttendance } from '../hooks/useOwnerAttendance';
 import { useOwnerFeeOverview } from '../hooks/useOwnerFeeOverview';
 import { OwnerAttentionSection } from '../components/OwnerAttentionSection';
 import { OwnerQuickActions } from '../components/OwnerQuickActions';
 import { OwnerMetricsSection } from '../components/OwnerMetricsSection';
 import type { ReactNode } from 'react';
-import type { AttendanceAnalyticsData } from '../../../api/analyticsApi';
-import type { TodayAttendanceItem } from '../../../api/attendanceApi';
+import type { AttendanceCheckInTrend, TodayAttendanceActivity } from '../../../api/attendanceApi';
 
 const count = new Intl.NumberFormat();
-const utcDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+const calendarDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 const dayOfMonth = new Intl.DateTimeFormat(undefined, { day: 'numeric', timeZone: 'UTC' });
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+const noReportingTimezone = 'Daily attendance is unavailable until a gym reporting timezone is set.';
 
 type ReadState = {
   isPending: boolean;
@@ -68,26 +67,29 @@ function DashboardMetric({ title, value, description, read }: {
   );
 }
 
-function AttendanceChart({ data, from, to }: { data: AttendanceAnalyticsData; from: string; to: string }) {
-  const { trendSeries, totalVisits } = data;
-  const maximum = Math.max(0, ...trendSeries.map(day => day.visits));
+function AttendanceChart({ data }: { data: AttendanceCheckInTrend }) {
+  const { days } = data;
+  if (!data.reportingDay) return <p className="owner-empty-panel">{noReportingTimezone}</p>;
+
+  const totalCheckIns = days.reduce((total, day) => total + day.checkIns, 0);
+  const maximum = Math.max(0, ...days.map(day => day.checkIns));
   const step = Math.max(1, Math.ceil(maximum / 4));
   const ceiling = step * 4;
   return (
     <figure className="mt-3">
       <figcaption className="owner-chart-caption">
-        <span>{utcDate.formatRange(new Date(from), new Date(to))}</span>
-        <strong>{count.format(totalVisits)} check-ins</strong>
+        <span>{calendarDateLabel.formatRange(new Date(days[0].date), new Date(data.reportingDay.date))} · {data.reportingDay.timezone}</span>
+        <strong>{count.format(totalCheckIns)} check-ins</strong>
       </figcaption>
       {maximum === 0 ? <p className="owner-empty-panel">No attendance recorded in this period.</p> : (
         <>
           <div className="owner-chart" aria-hidden="true">
             <div className="owner-chart-axis">{[4, 3, 2, 1, 0].map(tick => <span key={tick}>{count.format(tick * step)}</span>)}</div>
             <div className="owner-chart-plot">
-              {trendSeries.map(day => (
-                <div className="owner-chart-day" key={day.date} title={`${utcDate.format(new Date(day.date))}: ${day.visits} check-ins`}>
-                  <span className="owner-chart-bar" style={{ height: `${day.visits / ceiling * 100}%` }}>
-                    <span>{count.format(day.visits)}</span>
+              {days.map(day => (
+                <div className="owner-chart-day" key={day.date} title={`${calendarDateLabel.format(new Date(day.date))}: ${day.checkIns} check-ins`}>
+                  <span className="owner-chart-bar" style={{ height: `${day.checkIns / ceiling * 100}%` }}>
+                    <span>{count.format(day.checkIns)}</span>
                   </span>
                   <span className="owner-chart-date">{dayOfMonth.format(new Date(day.date))}</span>
                 </div>
@@ -95,7 +97,7 @@ function AttendanceChart({ data, from, to }: { data: AttendanceAnalyticsData; fr
             </div>
           </div>
           <ul className="sr-only" aria-label="Daily check-in totals">
-            {trendSeries.map(day => <li key={day.date}>{utcDate.format(new Date(day.date))}: {count.format(day.visits)} check-ins</li>)}
+            {days.map(day => <li key={day.date}>{calendarDateLabel.format(new Date(day.date))}: {count.format(day.checkIns)} check-ins</li>)}
           </ul>
         </>
       )}
@@ -103,12 +105,9 @@ function AttendanceChart({ data, from, to }: { data: AttendanceAnalyticsData; fr
   );
 }
 
-function activityTime(activity: TodayAttendanceItem) {
-  return activity.checkOutTime ?? activity.checkInTime;
-}
-
-function RecentActivity({ visits }: { visits: TodayAttendanceItem[] }) {
-  const recent = [...visits].sort((first, second) => Date.parse(activityTime(second)) - Date.parse(activityTime(first))).slice(0, 4);
+function RecentActivity({ visits, timezone }: { visits: TodayAttendanceActivity[]; timezone: string }) {
+  const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: timezone });
+  const recent = visits.slice(0, 4);
   return (
     <>
       {recent.length ? (
@@ -116,16 +115,18 @@ function RecentActivity({ visits }: { visits: TodayAttendanceItem[] }) {
           <li className="owner-activity-row owner-activity-labels" aria-hidden="true">
             <span>Member</span><span>Activity</span><span>Time</span>
           </li>
-          {recent.map(visit => (
-            <li key={visit.id} className="owner-activity-row">
+          {recent.map(visit => {
+            const checkoutTime = visit.checkedOutToday ? visit.checkOutTime : null;
+            const timestamp = checkoutTime ?? visit.checkInTime;
+            return <li key={visit.id} className="owner-activity-row">
               <span className="owner-activity-person">
                 <span className="owner-initials" aria-hidden="true">{visit.name.trim().split(/\s+/, 2).map(part => part[0]).join('').toUpperCase()}</span>
                 <span className="font-semibold break-words">{visit.name}</span>
               </span>
-              <span>{visit.checkOutTime ? 'Checked out' : 'Checked in'}</span>
-              <time className="owner-muted tabular-nums" dateTime={activityTime(visit)}>{time.format(new Date(activityTime(visit)))}</time>
-            </li>
-          ))}
+              <span>{checkoutTime ? 'Checked out' : 'Checked in'}</span>
+              <time className="owner-muted tabular-nums" dateTime={timestamp}>{time.format(new Date(timestamp))}</time>
+            </li>;
+          })}
         </ul>
       ) : <p className="owner-empty-panel">No attendance recorded today.</p>}
       <Link className="owner-action-link mt-3" to="/owner/attendance">View attendance</Link>
@@ -138,8 +139,11 @@ export function OwnerDashboardPage() {
   const to = date.toISOString().slice(0, 10);
   const from = new Date(date.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
   const overview = useOwnerOverview();
-  const { members: membershipQuery, attendance: attendanceChartQuery } = useDashboardAnalytics(from, to);
+  const membershipQuery = useDashboardMembership(from, to);
+  const attendanceChartQuery = useAttendanceCheckInTrend();
   const attendance = useTodayAttendance();
+  const reportingDay = attendance.data?.reportingDay;
+  const checkInsToday = attendance.data?.totalCheckInsToday;
   const fees = useOwnerFeeOverview();
   const membership = membershipQuery.data;
   const attendanceChart = attendanceChartQuery.data;
@@ -150,15 +154,17 @@ export function OwnerDashboardPage() {
     <main className="owner-overview">
       <div>
         <h1 className="owner-page-heading">Overview</h1>
-        <p className="owner-muted mt-1 text-sm"><time dateTime={to}>{utcDate.format(date)}</time></p>
+        {reportingDay && <p className="owner-muted mt-1 text-sm">
+          <time dateTime={reportingDay.date}>{calendarDateLabel.format(new Date(reportingDay.date))}</time>
+        </p>}
       </div>
       <section className="owner-dashboard-metrics" aria-label="Gym metrics">
         <DashboardMetric title="Total members" value={overview.data ? count.format(overview.data.metrics.totalMembers) : undefined}
           description="Gym member records" read={overview} />
         <DashboardMetric title="Active memberships" value={membership ? count.format(membership.activeMembers) : undefined}
           description="Current active members" read={membershipQuery} />
-        <DashboardMetric title="Today’s attendance" value={attendance.data ? count.format(attendance.data.totalCheckInsToday) : undefined}
-          description="Check-ins recorded" read={attendance} />
+        <DashboardMetric title="Today’s attendance" value={checkInsToday == null ? undefined : count.format(checkInsToday)}
+          description={reportingDay ? `Check-ins · ${reportingDay.timezone}` : 'Check-ins recorded'} read={attendance} />
         <DashboardMetric title="Pending payments" value={fees.data ? feeAmount(fees.data.outstandingMinor) : undefined}
           description="Outstanding member fees" read={fees} />
       </section>
@@ -169,7 +175,7 @@ export function OwnerDashboardPage() {
             <h2 id="owner-attendance-overview" className="owner-panel-heading">Attendance overview</h2>
             <p className="owner-muted text-xs">Daily gym check-ins</p>
             <DashboardRead read={attendanceChartQuery} label="attendance history">
-              {attendanceChart && <AttendanceChart data={attendanceChart} from={from} to={to} />}
+              {attendanceChart && <AttendanceChart data={attendanceChart} />}
             </DashboardRead>
           </section>
         </Card>
@@ -177,9 +183,11 @@ export function OwnerDashboardPage() {
         <Card className="owner-recent-activity">
           <section aria-labelledby="owner-recent-activity">
             <h2 id="owner-recent-activity" className="owner-panel-heading">Recent member activity</h2>
-            <p className="owner-muted text-xs">Today’s front desk visits · UTC</p>
+            <p className="owner-muted text-xs">Today’s front desk visits{reportingDay ? ` · ${reportingDay.timezone}` : ''}</p>
             <DashboardRead read={attendance} label="recent member activity">
-              {attendance.data && <RecentActivity visits={attendance.data.recentActivity} />}
+              {attendance.data && (reportingDay
+                ? <RecentActivity visits={attendance.data.recentActivity} timezone={reportingDay.timezone} />
+                : <p className="owner-empty-panel">{noReportingTimezone}</p>)}
             </DashboardRead>
           </section>
         </Card>

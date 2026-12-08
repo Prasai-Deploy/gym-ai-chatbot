@@ -9,6 +9,9 @@ import { WorkoutExecutionService } from '../../src/modules/workout/services/Work
 import { IdentityRepository } from '../../src/modules/identity/repositories/IdentityRepository';
 import { AppError } from '../../src/errors/AppError';
 
+// The frontend API assertions spy on HTTP methods without starting browser auth.
+vi.mock('../../../src/lib/supabase', () => ({ supabase: {} }));
+
 describe('DB-4L: Application Integration Remediation Regression Suite', () => {
   beforeEach(() => {
     vi.clearAllMocks();

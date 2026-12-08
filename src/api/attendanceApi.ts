@@ -9,17 +9,34 @@ export interface TodayAttendanceItem {
   avatarUrl: string | null;
   checkInTime: string;
   checkOutTime: string | null;
-  status: 'active' | 'completed';
+  status: 'active' | 'completed' | 'no_show' | 'cancelled';
   durationMinutes: number | null;
   locationId: string | null;
   locationName: string | null;
 }
 
+export interface AttendanceReportingDay {
+  date: string;
+  timezone: string;
+}
+
+export interface TodayAttendanceActivity extends TodayAttendanceItem {
+  checkedInToday: boolean;
+  checkedOutToday: boolean;
+}
+
 export interface TodayAttendanceOverview {
-  totalCheckInsToday: number;
+  reportingDay: AttendanceReportingDay | null;
+  totalCheckInsToday: number | null;
+  completedVisitsToday: number | null;
   currentlyInsideCount: number;
   activeSessions: TodayAttendanceItem[];
-  recentActivity: TodayAttendanceItem[];
+  recentActivity: TodayAttendanceActivity[];
+}
+
+export interface AttendanceCheckInTrend {
+  reportingDay: AttendanceReportingDay | null;
+  days: { date: string; checkIns: number }[];
 }
 
 export interface CheckInPayload {
@@ -34,8 +51,13 @@ export interface CheckOutPayload {
 
 export const attendanceApi = {
   getTodayAttendance: async (): Promise<TodayAttendanceOverview> => {
-    const res = await httpClient.get<{ success: boolean; data: TodayAttendanceOverview }>('/attendance/today');
-    return (res as any).data;
+    const res = await httpClient.get<unknown, { success: boolean; data: TodayAttendanceOverview }>('/attendance/today');
+    return res.data;
+  },
+
+  getCheckInTrend: async (): Promise<AttendanceCheckInTrend> => {
+    const res = await httpClient.get<unknown, { success: boolean; data: AttendanceCheckInTrend }>('/attendance/trend');
+    return res.data;
   },
 
   checkIn: async (payload: CheckInPayload = {}): Promise<TodayAttendanceItem> => {

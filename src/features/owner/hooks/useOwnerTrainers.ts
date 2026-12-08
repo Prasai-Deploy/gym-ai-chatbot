@@ -7,11 +7,20 @@ export const TRAINER_QUERY_KEYS = {
   detail: (trainerUserId: string) => ['owner', 'trainers', 'detail', trainerUserId] as const,
 };
 
+export function isTrainerAccessDenied(error: unknown) {
+  return [401, 403, 404].includes((error as { status?: number } | null)?.status ?? 0);
+}
+
+function retryTrainerRead(attempt: number, error: Error) {
+  return !isTrainerAccessDenied(error) && attempt < 2;
+}
+
 export function useOwnerTrainers(search?: string) {
   return useQuery({
     queryKey: TRAINER_QUERY_KEYS.list(search),
     queryFn: () => trainerApi.getTrainers(search),
     staleTime: 30 * 1000,
+    retry: retryTrainerRead,
   });
 }
 
@@ -21,6 +30,7 @@ export function useTrainerDetail(trainerUserId: string | null) {
     queryFn: () => trainerApi.getTrainerDetail(trainerUserId!),
     enabled: Boolean(trainerUserId),
     staleTime: 15 * 1000,
+    retry: retryTrainerRead,
   });
 }
 
@@ -33,6 +43,7 @@ export function useAssignMember() {
       queryClient.invalidateQueries({ queryKey: TRAINER_QUERY_KEYS.all });
       queryClient.invalidateQueries({ queryKey: TRAINER_QUERY_KEYS.detail(variables.trainerUserId) });
       queryClient.invalidateQueries({ queryKey: ['owner', 'members'] });
+      queryClient.invalidateQueries({ queryKey: ['owner', 'analytics'] });
     },
   });
 }
@@ -48,6 +59,7 @@ export function useRemoveAssignment(trainerUserId?: string) {
         queryClient.invalidateQueries({ queryKey: TRAINER_QUERY_KEYS.detail(trainerUserId) });
       }
       queryClient.invalidateQueries({ queryKey: ['owner', 'members'] });
+      queryClient.invalidateQueries({ queryKey: ['owner', 'analytics'] });
     },
   });
 }

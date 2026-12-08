@@ -46,8 +46,8 @@ const rows: Record<string, Row[]> = {
     { id: 'unassigned', full_name: 'Unassigned Profile' },
   ],
   organization_locations: [
-    { id: northLocation, organization_id: 'north' },
-    { id: southLocation, organization_id: 'south' },
+    { id: northLocation, organization_id: 'north', timezone: 'Asia/Kolkata', is_primary: true },
+    { id: southLocation, organization_id: 'south', timezone: 'America/New_York', is_primary: true },
   ],
   trainer_member_assignments: [
     { id: 'active', organization_id: 'north', trainer_user_id: 'trainer', member_user_id: 'member', status: 'active' },
@@ -71,12 +71,14 @@ const rows: Record<string, Row[]> = {
 const storageReads: { table: string; column: string; values: string[] }[] = [];
 const storageWrites = vi.fn();
 let simulateCheckOutRace = false;
+let failTrainerRead: 'membership' | 'profiles' | 'assignments' | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
   db.rpc.mockReset().mockResolvedValue({ data: null, error: { code: 'PGRST202' } });
   storageReads.length = 0;
   simulateCheckOutRace = false;
+  failTrainerRead = undefined;
   db.auth.getUser.mockImplementation(async (id: string) => ({
     data: { user: {
       id,
@@ -89,8 +91,15 @@ beforeEach(() => {
     let records = [...(rows[table] ?? [])];
     let update: Row | undefined;
     const filters: Record<string, string> = {};
-    const result = () => ({ data: records, error: null, count: records.length });
+    const result = () => {
+      const fault = (failTrainerRead === 'membership' && table === 'organization_members' && filters.role === 'Trainer')
+        || (failTrainerRead === 'profiles' && table === 'profiles')
+        || (failTrainerRead === 'assignments' && table === 'trainer_member_assignments');
+      return fault ? { data: null, error: { message: 'Private storage detail' }, count: null }
+        : { data: records, error: null, count: records.length };
+    };
     const single = async () => {
+      if (result().error) return result();
       const current = records[0] ?? null;
       if (!update || !current) return { ...result(), data: current };
       storageWrites(table, update, filters);
@@ -112,12 +121,27 @@ beforeEach(() => {
         records = records.filter(row => row[column] === value);
         return builder;
       },
+      neq: (column: string, value: string) => {
+        records = records.filter(row => row[column] !== value);
+        return builder;
+      },
       in: (column: string, values: string[]) => {
         storageReads.push({ table, column, values });
         records = records.filter(row => values.some(value => value === row[column]));
         return builder;
       },
-      gte: () => builder,
+      gt: (column: string, value: string) => {
+        records = records.filter(row => String(row[column] ?? '') > value);
+        return builder;
+      },
+      gte: (column: string, value: string) => {
+        if (table === 'attendance_logs') records = records.filter(row => Date.parse(String(row[column])) >= Date.parse(value));
+        return builder;
+      },
+      lt: (column: string, value: string) => {
+        records = records.filter(row => Date.parse(String(row[column])) < Date.parse(value));
+        return builder;
+      },
       order: () => builder,
       range: (from: number, to: number) => {
         records = records.slice(from, to + 1);
@@ -211,6 +235,7 @@ describe('Phase 0 staff workspace', () => {
     ['GET', '/organizations/current/members'],
     ['GET', '/attendance/members/search'],
     ['GET', '/attendance/today'],
+    ['GET', '/attendance/trend'],
     ['POST', '/attendance/checkin'],
     ['POST', '/analytics/attendance/checkin'],
     ['GET', '/analytics/trainers'],
@@ -233,6 +258,73 @@ describe('Phase 0 staff workspace', () => {
     expect((await send('GET', '/trainers/trainer', 'owner')).status).toBe(200);
     expect((await send('GET', '/attendance/today', 'owner')).status).toBe(200);
     expect(db.from).toHaveBeenCalledWith('attendance_logs');
+  });
+
+  it.each(['membership', 'profiles', 'assignments'] as const)('returns a safe roster error for a failed %s read', async failure => {
+    failTrainerRead = failure;
+    const response = await send('GET', '/trainers', 'owner');
+    expect(response).toMatchObject({ status: 500, body: { success: false } });
+    expect(JSON.stringify(response.body)).not.toContain('Private storage detail');
+  });
+
+  it('keeps trainer coverage gym-wide across filtered and empty rosters', async () => {
+    const summary = { registeredTrainers: 4, activeTrainers: 2, assignedMembers: 2, unassignedMembers: 1 };
+    expect(await send('GET', '/trainers?search=nomatch', 'owner')).toMatchObject({
+      status: 200, body: { data: [], summary },
+    });
+    expect(await send('GET', '/trainers', 'owner')).toMatchObject({ status: 200, body: { summary } });
+    const memberships = rows.organization_members;
+    const original = [...memberships];
+    memberships.splice(0, memberships.length, ...original.filter(row => !(row.organization_id === 'north' && row.role === 'Trainer')));
+    try {
+      expect(await send('GET', '/trainers', 'owner')).toMatchObject({ status: 200, body: {
+        data: [], summary: { registeredTrainers: 0, activeTrainers: 0, assignedMembers: 0, unassignedMembers: 3 },
+      } });
+    } finally {
+      memberships.splice(0, memberships.length, ...original);
+    }
+  });
+
+  it('rejects direct Fees requests for trainers and scopes authorized ledgers to the verified gym', async () => {
+    const member = 'c93701ef-6650-4013-99bc-abc9e6b4eb91';
+    const ledger = `/organizations/current/members/${member}/fees`;
+    expect((await send('GET', ledger, 'trainer')).status).toBe(403);
+    expect(db.rpc).not.toHaveBeenCalled();
+    db.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0002' } });
+    expect((await send('GET', ledger, 'owner')).status).toBe(404);
+    expect(db.rpc).toHaveBeenCalledWith('read_gym_member_fees', expect.objectContaining({ p_org: 'north', p_member: member }));
+  });
+
+  it('passes the verified trainer identity to plan storage and respects assignment revocation', async () => {
+    const member = 'c93701ef-6650-4013-99bc-abc9e6b4eb91';
+    const plans = `/organizations/current/members/${member}/plans`;
+    db.rpc.mockResolvedValueOnce({ data: [{ kind: 'diet', revision: 2,
+      title: 'Diet fixture', instructions: 'Synthetic text', updatedAt: '2026-12-08T12:00:00Z' }], error: null });
+    expect((await send('GET', plans, 'trainer')).status).toBe(200);
+    expect(db.rpc).toHaveBeenCalledWith('read_gym_member_plans', { p_org: 'north', p_actor: 'trainer', p_member: member });
+    db.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0002' } });
+    expect((await send('PUT', plans + '/diet', 'trainer', { title: 'Draft', instructions: 'Synthetic text', expectedRevision: 2 })).status).toBe(404);
+    expect(db.rpc).toHaveBeenCalledWith('save_gym_member_plan', expect.objectContaining({ p_org: 'north', p_actor: 'trainer', p_member: member }));
+  });
+
+  it('uses the verified gym calendar for overview, attendance and the daily trend', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T22:00:00Z'));
+    try {
+      const reportingDay = { date: '2026-12-03', timezone: 'Asia/Kolkata' };
+      expect(await send('GET', '/attendance/today', 'owner')).toMatchObject({ status: 200, body: { data: {
+        reportingDay, totalCheckInsToday: 0, completedVisitsToday: 0, currentlyInsideCount: 1,
+        activeSessions: [{ id: 'north-visit' }],
+      } } });
+      expect(await send('GET', '/organizations/current/overview', 'owner')).toMatchObject({ status: 200, body: { data: {
+        metrics: { todayCheckIns: 0, currentlyInFacility: 1 },
+      } } });
+      expect(await send('GET', '/attendance/trend', 'owner')).toMatchObject({ status: 200, body: { data: {
+        reportingDay, days: expect.arrayContaining([{ date: '2026-12-02', checkIns: 1 }, { date: '2026-12-03', checkIns: 0 }]),
+      } } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('paginates a directory larger than the API row limit and passes literal search to storage', async () => {
@@ -369,6 +461,16 @@ describe('Phase 0 staff workspace', () => {
     expect(storageWrites).toHaveBeenCalledWith('attendance_logs', [expect.objectContaining({
       organization_id: 'north', location_id: northLocation,
     })]);
+  });
+
+  it('rejects a duplicate member check-in without falling through to a second write', async () => {
+    const memberId = 'c93701ef-6650-4013-99bc-abc9e6b4eb91';
+    db.rpc.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
+    expect(await send('POST', '/attendance/checkin', 'owner', { memberId })).toMatchObject({ status: 409 });
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('check_in_gym_member', {
+      p_org: 'north', p_member: memberId, p_user: null, p_location: null,
+    });
+    expect(storageWrites).not.toHaveBeenCalled();
   });
 
   it('counts all member analytics pages within the verified gym', async () => {

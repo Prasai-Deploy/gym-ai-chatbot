@@ -13,12 +13,14 @@ function feeContext(req: Request) {
 
 async function overview(req: Request, res: Response, next: NextFunction) {
   try {
+    res.set('Cache-Control', 'private, no-store');
     res.json({ success: true, data: await fees.overview(feeContext(req).id, req.query) });
   } catch (error) { next(error); }
 }
 
 async function ledger(req: Request, res: Response, next: NextFunction) {
   try {
+    res.set('Cache-Control', 'private, no-store');
     res.json({ success: true, data: await fees.ledger(feeContext(req).id, req.params.memberId, req.query) });
   } catch (error) { next(error); }
 }

@@ -15,7 +15,7 @@ export interface OwnerOverviewMetrics {
   totalMembers: number;
   activeStaffCount: number;
   totalLocations: number;
-  todayCheckIns: number;
+  todayCheckIns: number | null;
   currentlyInFacility: number;
 }
 

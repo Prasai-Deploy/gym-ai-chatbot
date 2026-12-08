@@ -20,7 +20,7 @@ export const OwnerStateSection: React.FC<OwnerStateSectionProps> = ({ metrics, i
     {
       id: 'today-checkins',
       label: "Today's Attendance",
-      value: metrics?.todayCheckIns ?? 0,
+      value: metrics?.todayCheckIns ?? '—',
       icon: <CalendarCheck className="w-5 h-5 text-emerald-400" />,
       subtext: 'Check-ins logged today',
       accent: 'border-emerald-500/20 bg-emerald-500/[0.03]',

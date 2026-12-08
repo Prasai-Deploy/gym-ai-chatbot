@@ -2,6 +2,8 @@ import { supabase as defaultSupabase } from '@database/supabase';
 import { workspaceMembershipRole } from '@middleware/rbac.middleware';
 import { DatabaseError, ForbiddenError, PublicAppError } from '@errors/AppError';
 import { SupabaseClient } from '@supabase/supabase-js';
+import { AttendanceRepository } from '../attendance/attendance.repository';
+import { resolveAttendanceDay } from '../attendance/attendanceCalendar';
 import {
   Organization,
   OrganizationLocation,
@@ -539,23 +541,22 @@ export class OrganizationRepository {
     const organization = await this.findById(orgId);
     if (!organization) return null;
 
-    const todayStart = new Date().toISOString().split('T')[0] + 'T00:00:00.000Z';
-
-    const [locations, branding, staff, membersRes, todayAttendanceRes, activeAttendanceRes] = await Promise.all([
+    const now = new Date();
+    const attendance = new AttendanceRepository(this.supabase);
+    const [locations, branding, staff, membersRes, currentlyInFacility] = await Promise.all([
       this.getLocations(orgId),
       this.getBranding(orgId),
       this.getStaff(orgId),
       this.supabase.from('organization_members').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('role', 'Member'),
-      this.supabase.from('attendance_logs').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).gte('check_in_time', todayStart),
-      this.supabase.from('attendance_logs').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).eq('status', 'active'),
+      attendance.countActiveVisits(orgId),
     ]);
 
     if (membersRes.error || typeof membersRes.count !== 'number') {
       throw new DatabaseError('Unable to count gym members');
     }
     const totalMembers = membersRes.count;
-    const todayCheckIns = todayAttendanceRes.count ?? 0;
-    const currentlyInFacility = activeAttendanceRes.count ?? 0;
+    const day = resolveAttendanceDay(locations, branding?.timezone, now);
+    const todayCheckIns = await attendance.countDailyCheckIns(orgId, day);
 
     const attentionItems: OrganizationAttentionItem[] = [];
 

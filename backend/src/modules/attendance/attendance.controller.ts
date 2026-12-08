@@ -60,6 +60,16 @@ export const getTodayAttendance = async (req: Request, res: Response, next: Next
   }
 };
 
+export const getCheckInTrend = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const orgId = req.organizationContext?.organizationId;
+    if (!orgId) throw new ForbiddenError('Organization tenant context and authentication required');
+    res.json({ success: true, data: await service.getCheckInTrend(orgId) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getHistory = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const orgId = req.organizationContext?.organizationId;

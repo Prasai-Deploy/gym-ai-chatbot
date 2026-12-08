@@ -3,6 +3,7 @@ import { attendanceApi, CheckInPayload, CheckOutPayload } from '../../../api/att
 
 export const ATTENDANCE_QUERY_KEYS = {
   today: ['owner', 'attendance', 'today'] as const,
+  trend: ['owner', 'attendance', 'trend'] as const,
   history: (userId?: string, limit?: number) => ['owner', 'attendance', 'history', userId || 'all', limit || 50] as const,
 };
 
@@ -12,6 +13,14 @@ export function useTodayAttendance() {
     queryFn: () => attendanceApi.getTodayAttendance(),
     staleTime: 15 * 1000, // 15 seconds
     refetchOnWindowFocus: true,
+  });
+}
+
+export function useAttendanceCheckInTrend() {
+  return useQuery({
+    queryKey: ATTENDANCE_QUERY_KEYS.trend,
+    queryFn: () => attendanceApi.getCheckInTrend(),
+    staleTime: 60_000,
   });
 }
 
@@ -30,6 +39,8 @@ export function useCheckInMember() {
     mutationFn: (payload: CheckInPayload) => attendanceApi.checkIn(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEYS.today });
+      queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEYS.trend });
+      queryClient.invalidateQueries({ queryKey: ['owner', 'overview'] });
       queryClient.invalidateQueries({ queryKey: ['owner', 'attendance', 'history'] });
       queryClient.invalidateQueries({ queryKey: ['owner', 'analytics'] });
     },
@@ -43,6 +54,7 @@ export function useCheckOutMember() {
     mutationFn: (payload: CheckOutPayload) => attendanceApi.checkOut(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEYS.today });
+      queryClient.invalidateQueries({ queryKey: ['owner', 'overview'] });
       queryClient.invalidateQueries({ queryKey: ['owner', 'attendance', 'history'] });
     },
   });

@@ -5,12 +5,14 @@ import { useCheckOutMember } from '../hooks/useOwnerAttendance';
 
 interface ActiveMembersListProps {
   activeSessions: TodayAttendanceItem[];
+  timezone: string;
   isLoading: boolean;
   onCheckOutSuccess?: () => void;
 }
 
 export const ActiveMembersList: React.FC<ActiveMembersListProps> = ({
   activeSessions,
+  timezone,
   isLoading,
   onCheckOutSuccess,
 }) => {
@@ -36,7 +38,9 @@ export const ActiveMembersList: React.FC<ActiveMembersListProps> = ({
 
   const formatTime = (isoString: string) => {
     try {
-      return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return new Date(isoString).toLocaleString(undefined, {
+        timeZone: timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+      });
     } catch {
       return 'Recently';
     }
@@ -92,12 +96,12 @@ export const ActiveMembersList: React.FC<ActiveMembersListProps> = ({
                   <div className="w-9 h-9 rounded-full bg-staff-subtle flex items-center justify-center text-sm font-bold text-staff-accent-text border border-staff-accent-strong shrink-0">
                     {session.name.charAt(0).toUpperCase()}
                   </div>
-                  <div className="min-w-0 truncate">
+                  <div className="min-w-0">
                     <h4 className="text-sm font-semibold text-staff-text truncate">{session.name}</h4>
-                    <div className="flex items-center gap-2 text-xs text-staff-muted mt-0.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-staff-muted mt-0.5">
                       <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-staff-muted" />
-                        In at {formatTime(session.checkInTime)}
+                        <Clock aria-hidden="true" className="w-3 h-3 shrink-0 text-staff-muted" />
+                        <time dateTime={session.checkInTime}>In at {formatTime(session.checkInTime)}</time>
                       </span>
                       {session.locationName && (
                         <>
