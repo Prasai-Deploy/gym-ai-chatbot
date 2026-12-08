@@ -4,6 +4,8 @@
 
 Staff sign in with email and password. Password reset links use `/auth/callback?flow=recovery`.
 
+Before sign-in, `GET /api/v1/public-config` supplies `supabaseUrl` and `supabasePublishableKey`. The response uses `Cache-Control: no-store` and returns `503` when the public settings are unavailable.
+
 Staff endpoints under `/api/v1` require a bearer token verified with Supabase Auth. The server resolves the organization from active staff membership or direct ownership. Trusted platform administrators can request a gym that the server verifies exists. A tenant selector is checked against server-side authorization, and conflicting selectors produce `403`.
 
 `GET /api/v1/identity/workspace` returns the verified workspace:

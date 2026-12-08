@@ -32,22 +32,22 @@ Some older tables still support the Auth trigger, database functions, or API rou
 
 ## Configure environment variables
 
-For a new local checkout, copy `.env.example` to `.env.local` and `backend/.env.example` to `backend/.env`. For this workspace, keep the existing hosted files and copy the examples to `.env.staging.local` and `backend/.env.staging.local` instead. Git ignores all four live paths.
+For local development, copy `backend/.env.example` to `backend/.env`. Use `backend/.env.staging.local` when selecting staging explicitly. Git ignores both live paths.
 
-- Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the staging project's API URL and publishable key from Supabase **Connect**. The variable accepts a legacy anon key as well.
+- For a standalone frontend, copy `.env.example` to `.env.staging.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the staging project's API URL and publishable key. The variable accepts a legacy anon key as well. Express deployments can use the runtime settings below instead.
 - Set `SUPABASE_URL` to that same URL, `SUPABASE_ANON_KEY` to a publishable key, and `SUPABASE_SERVICE_ROLE_KEY` to the server secret from **Settings → API Keys**. Set `STRIVA_PRODUCT_MODE=mvp_free` and keep the server secret exclusively in the backend environment. Leave `DATABASE_URL=` in the app's staging file so an older direct database URL cannot be inherited from the local configuration. Hostinger supplies production runtime values in its environment settings. [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
 - Set `STRIVA_STAGING_PROJECT_REF` and `STRIVA_PRODUCTION_PROJECT_REF` in the current shell or the ignored staging backend file. The verifier requires distinct project references and checks the expected URL and both key types without displaying the values.
 
 From the repository root, use the staged values explicitly.
 
 ```powershell
-node --env-file=.env.staging.local --env-file=backend/.env.staging.local backend/scripts/verify-staff-environment.mjs
+node --env-file=backend/.env.staging.local backend/scripts/verify-staff-environment.mjs
 npm run build:frontend -- --mode staging
 npm run build:backend
 node --env-file=backend/.env.staging.local backend/dist/server.js
 ```
 
-Keep each Hostinger deployment on the same Node major as CI. Set the Vite variables at build time and the server variables in the app runtime. Start Express with `npm start` and verify `/health` and `/health/ready` on the staging domain. In Supabase Auth, set the Site URL to that domain and allow the exact `/auth/callback?flow=recovery` URL. Disable public signup and verify recovery through an approved inbox. [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) · [Custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+Keep each Hostinger deployment on the same Node major as CI. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in the app runtime. Start Express with `npm start` and verify `/health`, `/health/ready`, and `/api/v1/public-config` on the staging domain. In Supabase Auth, set the Site URL to that domain and allow the exact `/auth/callback?flow=recovery` URL. Disable public signup and verify recovery through an approved inbox. [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) · [Custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
 
 ## Test and sign off
 

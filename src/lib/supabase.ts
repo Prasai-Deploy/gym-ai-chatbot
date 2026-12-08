@@ -1,8 +1,25 @@
 import { createClient } from '@supabase/supabase-js';
+import { readSupabasePublicConfig } from '../../backend/src/shared/supabasePublicConfig';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+async function loadPublicConfig() {
+  const embedded = readSupabasePublicConfig(
+    import.meta.env.VITE_SUPABASE_URL,
+    import.meta.env.VITE_SUPABASE_ANON_KEY,
+  );
+  if (embedded) return embedded;
 
-if (!supabaseUrl || !supabaseKey) throw new Error('Supabase public settings are required.');
+  const response = await fetch('/api/v1/public-config', {
+    cache: 'no-store',
+    credentials: 'omit',
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error('Public sign-in configuration is unavailable.');
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+  const settings = await response.json();
+  const config = readSupabasePublicConfig(settings?.supabaseUrl, settings?.supabasePublishableKey);
+  if (!config) throw new Error('Public sign-in configuration is unavailable.');
+  return config;
+}
+
+const config = await loadPublicConfig();
+export const supabase = createClient(config.supabaseUrl, config.supabasePublishableKey);

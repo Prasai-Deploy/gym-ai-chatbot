@@ -8,6 +8,7 @@ import pinoHttp from 'pino-http';
 import { logger } from '@logger/index';
 import { errorHandler } from '@middleware/errorHandler';
 import { healthRouter } from './health';
+import { publicConfigRouter } from './publicConfig';
 import { NotFoundError, PublicAppError } from '@errors/AppError';
 
 export const app = express();
@@ -66,6 +67,7 @@ if (process.env.NODE_ENV !== 'test') {
 // Infrastructure Routes
 app.use('/health', healthRouter);
 app.use('/api/v1/health', healthRouter);
+app.use('/api/v1/public-config', publicConfigRouter);
 
 import { identityRouter } from '../modules/identity/routes';
 import { adminExerciseRouter } from '../modules/exercise/routes';

@@ -2,20 +2,19 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
+import { readSupabasePublicConfig } from './backend/src/shared/supabasePublicConfig';
 // VitePWA intentionally disabled — re-enable once auth/cache issues are resolved
 // import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'STRIVA_DEV_API_ORIGIN', 'PORT']);
-  if (command === 'build' && (!env.VITE_SUPABASE_URL?.trim() || !env.VITE_SUPABASE_ANON_KEY?.trim())) {
-    throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for the intended frontend build environment.');
-  }
+  const publicConfig = readSupabasePublicConfig(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY);
   const localApiOrigin = env.STRIVA_DEV_API_ORIGIN || `http://127.0.0.1:${env.PORT || '8080'}`;
   return {
     envPrefix: [],
     define: {
-      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL ?? ''),
-      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(env.VITE_SUPABASE_ANON_KEY ?? ''),
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(publicConfig?.supabaseUrl ?? ''),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(publicConfig?.supabasePublishableKey ?? ''),
     },
     plugins: [
       react(),

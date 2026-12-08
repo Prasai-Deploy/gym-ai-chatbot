@@ -18,7 +18,7 @@ npm run build:frontend
 npm run build:backend
 ```
 
-The commands run the staff MVP verification suites. The broader backend suite includes older contracts for the consumer application and its previous role model. For the frontend build, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the intended environment. A build-only check can use synthetic values. For interactive testing, use an isolated Supabase environment with staff accounts and the compatible schema described in the roadmap. Keep `SUPABASE_SERVICE_ROLE_KEY` server-side.
+The commands run the staff MVP verification suites. The broader backend suite includes older contracts for the consumer application and its previous role model. The frontend build can run without Supabase settings. When Express serves the app, the browser can load `SUPABASE_URL` and the publishable key from `/api/v1/public-config` at startup. A standalone frontend can supply `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as a pair. For interactive testing, use an isolated Supabase environment with staff accounts and the compatible schema described in the roadmap. Keep `SUPABASE_SERVICE_ROLE_KEY` server-side.
 
 Vite proxies API requests to `127.0.0.1:8080` by default, matching Express. A shared root `PORT` overrides that port. Set `STRIVA_DEV_API_ORIGIN` when the backend runs on a separate origin. `/health` reports process liveness and `/health/ready` returns 503 when the database probe fails.
 
