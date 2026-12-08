@@ -14,12 +14,18 @@ async function verify() {
   const {
     STRIVA_STAGING_PROJECT_REF: staging,
     STRIVA_PRODUCTION_PROJECT_REF: production,
-    VITE_SUPABASE_URL: publicUrl,
-    VITE_SUPABASE_ANON_KEY: publicKey,
+    VITE_SUPABASE_URL: embeddedUrl,
+    VITE_SUPABASE_ANON_KEY: embeddedKey,
     SUPABASE_URL: serverUrl,
     SUPABASE_ANON_KEY: serverPublicKey,
     SUPABASE_SERVICE_ROLE_KEY: serverKey,
   } = process.env;
+
+  const publicUrl = embeddedUrl?.trim() || serverUrl;
+  const publicKey = embeddedKey?.trim() || serverPublicKey;
+  if (Boolean(embeddedUrl?.trim()) !== Boolean(embeddedKey?.trim())) {
+    throw new Error('Set both standalone frontend variables or use the runtime configuration.');
+  }
 
   const local = process.argv[2] === '--local';
   let target;
