@@ -26,8 +26,28 @@ const createInput = fields.extend({
   status: fields.shape.status.default('active'),
   renewalDate: fields.shape.renewalDate.default(null),
 }).strict();
-const editInput = fields.partial().strict().refine(value => Object.keys(value).length > 0, 'Provide a change');
+const durationInput = z.object({
+  membershipStartDate: z.string().date().optional(),
+  membershipDurationMonths: z.number().int().min(1).max(36).optional(),
+});
+const createMemberInput = createInput.extend(durationInput.shape);
+const editMemberInput = fields.partial().extend(durationInput.shape).strict()
+  .refine(value => Object.keys(value).length > 0, 'Provide a change');
 const memberIdInput = z.guid();
+
+function membershipEndDate(startDate: string, months: number) {
+  const start = new Date(startDate + 'T00:00:00Z');
+  const end = new Date(start);
+  end.setUTCDate(1);
+  end.setUTCMonth(start.getUTCMonth() + months + 1, 0);
+  // End one day before the recurring day, or on the target month's last day.
+  if (start.getUTCDate() <= end.getUTCDate()) end.setUTCDate(start.getUTCDate() - 1);
+  const date = end.toISOString().split('T')[0];
+  if (start.getUTCFullYear() < 1 || !fields.shape.renewalDate.safeParse(date).success) {
+    throw new ValidationError('The membership dates are out of range.');
+  }
+  return date;
+}
 
 export function parseMemberCsv(csv: string) {
   if (Buffer.byteLength(csv, 'utf8') > MAX_CSV_BYTES) throw new ValidationError('CSV must be 1 MiB or smaller.');
@@ -73,10 +93,17 @@ export class MemberOnboardingService {
     if (memberId !== undefined && !memberIdInput.safeParse(memberId).success) {
       throw new ValidationError('Provide a valid gym member ID.');
     }
-    const result = (memberId === undefined ? createInput : editInput).safeParse(payload);
+    const result = (memberId === undefined ? createMemberInput : editMemberInput).safeParse(payload);
     if (!result.success) throw new ValidationError('Check the member details.', result.error.flatten());
+    const { membershipStartDate, membershipDurationMonths, ...values } = result.data;
+    if (membershipStartDate !== undefined || membershipDurationMonths !== undefined) {
+      if (!membershipStartDate || membershipDurationMonths === undefined || Object.hasOwn(payload as object, 'renewalDate')) {
+        throw new ValidationError('Provide both a membership start date and duration, or provide an exact renewal date.');
+      }
+      values.renewalDate = membershipEndDate(membershipStartDate, membershipDurationMonths);
+    }
     const { data, error } = await this.supabase.rpc('save_gym_member', {
-      p_org: orgId, p_actor: actorId, p_member: memberId ?? null, p_values: result.data,
+      p_org: orgId, p_actor: actorId, p_member: memberId ?? null, p_values: values,
     });
     if (error?.code === '23505') throw new ConflictError('A member with this name and contact already exists.');
     if (error?.code === 'P0002') throw new NotFoundError('Member not found in this gym.');

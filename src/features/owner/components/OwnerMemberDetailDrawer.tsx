@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { organizationApi } from '../../../api/organizationApi';
 import { Drawer } from '../../../design-system/components/Drawer';
 import { Badge } from '../../../design-system/components/Badge';
 import { LoadingSkeleton } from '../../../design-system/components/LoadingSkeleton';
@@ -7,6 +9,9 @@ import { useOwnerMemberDetail } from '../hooks/useOwnerMembers';
 import { Shield, Calendar, User, Dumbbell, Activity } from '../../../design-system/icons';
 import { Button } from '../../../design-system/components/Button';
 import { MemberOnboardingForm, MemberRenewal } from '../../../design-system/owner/MemberOnboarding';
+import { MemberAutomaticRenewal } from '../../../design-system/owner/MemberAutomaticRenewal';
+import { MemberCallbackLink } from '../../../design-system/owner/MemberCallbacks';
+import { MemberEmailPanel } from '../../../design-system/owner/MemberEmailPanel';
 import { MemberPlans } from '../../../design-system/members/MemberPlans';
 import type { StaffWorkspace } from '../hooks/useOwnerAccess';
 
@@ -25,9 +30,26 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
 }) => {
   const { data: member, isLoading, error } = useOwnerMemberDetail(isOpen ? memberId : null);
   const workspace = useOutletContext<StaffWorkspace>();
+  const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [plansMemberId, setPlansMemberId] = useState<string | null>(null);
+  const [confirmStatus, setConfirmStatus] = useState(false);
+  const [notice, setNotice] = useState('');
+  const changeStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'active' | 'inactive' }) => organizationApi.saveMember({ status }, id),
+    onSuccess: async (_result, { status }) => {
+      await queryClient.invalidateQueries({ queryKey: ['owner'] });
+      setConfirmStatus(false);
+      setNotice(status === 'active' ? 'Member reactivated.' : 'Member marked inactive.');
+    },
+  });
   const viewingPlans = plansMemberId !== null && plansMemberId === memberId && workspace?.role === 'Organization Owner';
+  const email = member?.email?.trim();
+  const phone = member?.phone?.replace(/[\s().-]/g, '');
+  const emailAddress = email && /^[^\s@,;?&#]+@[^\s@,;?&#]+\.[^\s@,;?&#]+$/.test(email)
+    ? email.split('@').map(encodeURIComponent).join('@') : null;
+  const whatsAppNumber = phone && /^\+[1-9]\d{7,14}$/.test(phone) ? phone.slice(1) : null;
+  const statusAction = member?.status === 'inactive' ? 'Reactivate member' : 'Mark member inactive';
 
   const getInitials = (name: string) => {
     return name
@@ -42,7 +64,15 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
     <Drawer
       isOpen={isOpen}
       returnFocusRef={returnFocusRef}
-      onClose={() => { setEditing(false); setPlansMemberId(null); onClose(); }}
+      onClose={() => {
+        if (changeStatus.isPending) return;
+        setEditing(false);
+        setPlansMemberId(null);
+        setConfirmStatus(false);
+        setNotice('');
+        changeStatus.reset();
+        onClose();
+      }}
       title={editing ? 'Edit member' : viewingPlans && member ? member.name + ' · Plans' : 'Member Profile'}
       className="bg-staff-surface border-staff-line"
     >
@@ -121,20 +151,66 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
                   }
                   size="sm"
                 >
-                  {member.status === 'active' ? 'Active' : 'Inactive'}
+                  {member.status === 'active' ? 'Active' : member.status === 'trial' ? 'Trial' : 'Inactive'}
                 </Badge>
               </div>
             </div>
           </div>
           {member.role === 'Member' && (
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit member</Button>
-              <Link to={`/owner/fees?member=${encodeURIComponent(member.id)}`}
-                className="inline-flex min-h-11 items-center rounded-lg border border-staff-line px-3 text-sm text-staff-text hover:bg-staff-subtle">View fees</Link>
-              {workspace?.role === 'Organization Owner' && (
-                <Button type="button" variant="outline" onClick={() => setPlansMemberId(member.id)}>Workout and diet plans</Button>
-              )}
-            </div>
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit member</Button>
+                <Link to={`/owner/fees?member=${encodeURIComponent(member.id)}`}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-staff-line px-3 text-sm text-staff-text hover:bg-staff-subtle">View fees</Link>
+                {workspace?.role === 'Organization Owner' && (
+                  <Button type="button" variant="outline" onClick={() => setPlansMemberId(member.id)}>Workout and diet plans</Button>
+                )}
+              </div>
+              <section aria-label="Member identity and contact" className="grid gap-2 text-sm">
+                <label className="min-w-0 text-staff-muted">Member ID
+                  <input readOnly value={member.id} onFocus={event => event.target.select()}
+                    className="mt-1 block min-h-11 w-full rounded-lg border border-staff-line bg-staff-surface px-2 font-mono text-xs text-staff-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-staff-accent-text" />
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(member.id);
+                      setNotice('Member ID copied.');
+                    } catch {
+                      setNotice('Select and copy the member ID from the field.');
+                    }
+                  }}>Copy member ID</Button>
+                  {emailAddress && <a className="inline-flex min-h-11 items-center px-2 text-staff-accent-text underline" href={`mailto:${emailAddress}`}>Draft email</a>}
+                  {whatsAppNumber && <a className="inline-flex min-h-11 items-center px-2 text-staff-accent-text underline" href={`https://wa.me/${whatsAppNumber}`} target="_blank" rel="noreferrer">Open WhatsApp chat</a>}
+                </div>
+                <p className="text-xs text-staff-muted">{emailAddress || whatsAppNumber
+                  ? 'Review and send your message in the app that opens.'
+                  : 'Add a valid email or an international phone number to contact this member.'}</p>
+                {workspace?.role === 'Organization Owner' && (emailAddress || whatsAppNumber) && <MemberCallbackLink key={member.id} memberId={member.id} />}
+              </section>
+              {workspace?.role === 'Organization Owner' && <MemberEmailPanel key={member.id} memberId={member.id} recipient={emailAddress ? (email ?? '') : ''} />}
+              <div className="space-y-2">
+                {confirmStatus ? (
+                  <>
+                    <p role="status" className="text-sm text-staff-muted">{member.status === 'inactive'
+                      ? 'Reactivate this member to allow new check-ins.'
+                      : 'Mark this member inactive to stop new check-ins. Staff can still check them out and view their history.'}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" onClick={() => changeStatus.mutate({
+                        id: member.id, status: member.status === 'inactive' ? 'active' : 'inactive',
+                      })} isLoading={changeStatus.isPending}>{statusAction}</Button>
+                      <Button type="button" variant="outline" disabled={changeStatus.isPending} onClick={() => {
+                        changeStatus.reset();
+                        setConfirmStatus(false);
+                      }}>Cancel</Button>
+                    </div>
+                  </>
+                ) : <Button type="button" variant="outline" onClick={() => setConfirmStatus(true)}>{statusAction}</Button>}
+                {changeStatus.isError && <p role="alert" className="text-sm text-staff-danger">{changeStatus.error.message}</p>}
+                {notice && <p role="status" className="text-sm text-staff-positive">{notice}</p>}
+              </div>
+              {workspace?.role === 'Organization Owner' && <MemberAutomaticRenewal key={member.id} member={member} />}
+            </>
           )}
 
           {/* Section 1: Membership & Access */}

@@ -14,6 +14,8 @@ import { registerMemberFees } from './memberFees.controller';
 import { registerMemberPlans } from './memberPlans.controller';
 import { downloadGymExport } from './gymExport.controller';
 import { registerOrganizationStaff } from './organizationStaff.controller';
+import { registerGymMembershipRenewal } from './gymMembershipRenewal.controller';
+import { registerGymMemberCommunications } from './gymMemberCommunications.controller';
 
 export const organizationRouter = Router();
 const owner = requireRoles(OWNER_WORKSPACE_ROLES);
@@ -30,6 +32,8 @@ organizationRouter.get('/branding', tenantMiddleware, owner, getOrganizationBran
 
 organizationRouter.use('/current', tenantMiddleware, owner, current);
 registerMemberOnboarding(current);
+registerGymMembershipRenewal(current);
+registerGymMemberCommunications(current);
 registerMemberFees(current);
 current.get('/', getOrganizationDetails);
 current.get('/overview', getOrganizationOverview);

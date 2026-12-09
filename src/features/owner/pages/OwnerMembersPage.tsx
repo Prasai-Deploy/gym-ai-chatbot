@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { OwnerMemberFilters } from '../components/OwnerMemberFilters';
 import { OwnerMemberTable } from '../components/OwnerMemberTable';
 import { OwnerMemberPagination } from '../components/OwnerMemberPagination';
@@ -8,11 +9,15 @@ import { EmptyState } from '../../../design-system/components/EmptyState';
 import { Users, AlertCircle, RefreshCw } from '../../../design-system/icons';
 import { Drawer } from '../../../design-system/components/Drawer';
 import { Button } from '../../../design-system/components/Button';
-import { MemberCsvImport, MemberOnboardingForm } from '../../../design-system/owner/MemberOnboarding';
+import { MemberSpreadsheetImport, MemberOnboardingForm } from '../../../design-system/owner/MemberOnboarding';
+import { MemberCallbackQueue } from '../../../design-system/owner/MemberCallbacks';
+import type { StaffWorkspace } from '../hooks/useOwnerAccess';
 
 const defaultRole = 'Member';
 
 export const OwnerMembersPage: React.FC = () => {
+  const findMemberHint = useId();
+  const workspace = useOutletContext<StaffWorkspace>();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'trial' | 'inactive'>('all');
   const [roleFilter, setRoleFilter] = useState(defaultRole);
@@ -23,6 +28,7 @@ export const OwnerMembersPage: React.FC = () => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const memberDrawerTrigger = useRef<HTMLElement | null>(null);
   const [onboarding, setOnboarding] = useState<'add' | 'import' | null>(null);
+  const [memberIdSearch, setMemberIdSearch] = useState('');
 
   const { data, isLoading, isError, error, refetch } = useOwnerMembers({
     page,
@@ -79,10 +85,11 @@ export const OwnerMembersPage: React.FC = () => {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => setOnboarding('add')}>Add member</Button>
-            <Button type="button" variant="outline" onClick={() => setOnboarding('import')}>Import CSV</Button>
+            <Button type="button" variant="outline" onClick={() => setOnboarding('import')}>Import Excel or CSV</Button>
           </div>
         </div>
 
+        {workspace?.role === 'Organization Owner' && <MemberCallbackQueue onOpenMember={handleSelectMember} />}
         {/* Search & Filters */}
         <OwnerMemberFilters
           searchQuery={searchQuery}
@@ -93,6 +100,21 @@ export const OwnerMembersPage: React.FC = () => {
           onRoleChange={handleRoleChange}
           totalResults={pagination.total}
         />
+        <form className="flex min-w-0 flex-wrap items-end gap-2" onSubmit={event => {
+          event.preventDefault();
+          const trigger = (event.nativeEvent as SubmitEvent).submitter ?? event.currentTarget.querySelector('input');
+          if (trigger instanceof HTMLElement) handleSelectMember(memberIdSearch.trim().toLowerCase(), trigger);
+        }}>
+          <label className="w-full max-w-md text-sm text-staff-muted">Find by member ID
+            <input type="text" required autoComplete="off" spellCheck={false} maxLength={36}
+              pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+              aria-describedby={findMemberHint}
+              value={memberIdSearch} onChange={event => setMemberIdSearch(event.target.value)}
+              className="mt-1 block min-h-11 w-full rounded-lg border border-staff-line bg-staff-surface px-3 text-staff-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-staff-accent-text" />
+          </label>
+          <Button type="submit" variant="outline" className="min-h-11">Open profile</Button>
+          <p id={findMemberHint} className="w-full text-xs text-staff-muted">Enter the full ID shown on the member profile or export.</p>
+        </form>
 
         {/* Content State: Error / Empty / Table */}
         {isError ? (
@@ -170,7 +192,7 @@ export const OwnerMembersPage: React.FC = () => {
       <Drawer isOpen={onboarding !== null} onClose={() => setOnboarding(null)}
         title={onboarding === 'import' ? 'Import members' : 'Add member'}>
         {onboarding === 'add' && <MemberOnboardingForm onSaved={() => { setPage(1); setOnboarding(null); }} />}
-        {onboarding === 'import' && <MemberCsvImport />}
+        {onboarding === 'import' && <MemberSpreadsheetImport />}
       </Drawer>
     </div>
   );

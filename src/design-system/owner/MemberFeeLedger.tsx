@@ -116,13 +116,15 @@ function FeeEntryForm({ form, memberId, onClose }: { form: FeeForm; memberId: st
   );
 }
 
-export function FeePagination({ page, total, onPage, label }: { page: number; total: number; onPage: (page: number) => void; label: string }) {
+export function FeePagination({ page, total, onPage, label, disabled = false }: {
+  page: number; total: number; onPage: (page: number) => void; label: string; disabled?: boolean;
+}) {
   if (total <= 20 && page === 1) return null;
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" type="button" onClick={() => onPage(page - 1)} disabled={page === 1}>Previous</Button>
+      <Button variant="outline" type="button" onClick={() => onPage(page - 1)} disabled={disabled || page === 1}>Previous</Button>
       <span className="text-sm text-staff-muted">Page {page} of {Math.max(1, Math.ceil(total / 20))}</span>
-      <Button variant="outline" type="button" onClick={() => onPage(page + 1)} disabled={page * 20 >= total}>Next</Button>
+      <Button variant="outline" type="button" onClick={() => onPage(page + 1)} disabled={disabled || page * 20 >= total}>Next</Button>
     </nav>
   );
 }
@@ -189,7 +191,7 @@ export function MemberFeeLedger({ memberId }: { memberId: string }) {
             </li>
           ))}
         </ul>
-        <FeePagination page={duePage} onPage={setDuePage} total={data.dueCount} label="Dues pages" />
+        <FeePagination page={duePage} onPage={setDuePage} total={data.dueCount} label="Dues pages" disabled={form !== null} />
       </section>
       <section aria-labelledby="member-fee-history" className="space-y-2">
         <h3 id="member-fee-history" className="font-semibold text-staff-text">Fee history</h3>
@@ -217,7 +219,7 @@ export function MemberFeeLedger({ memberId }: { memberId: string }) {
             );
           })}
         </ul>
-        <FeePagination page={historyPage} onPage={setHistoryPage} total={data.historyCount} label="Fee history pages" />
+        <FeePagination page={historyPage} onPage={setHistoryPage} total={data.historyCount} label="Fee history pages" disabled={form !== null} />
       </section>
     </div>
   );

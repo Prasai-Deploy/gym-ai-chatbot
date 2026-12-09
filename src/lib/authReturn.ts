@@ -1,7 +1,7 @@
 export const DEFAULT_AUTH_RETURN = '/owner';
 const internalRoutes = new Set([
   '/owner', '/owner/dashboard', '/owner/members', '/owner/attendance',
-  '/owner/trainers', '/owner/analytics', '/owner/assigned', '/owner/fees', '/owner/staff', '/platform', '/staff/invite',
+  '/owner/trainers', '/owner/analytics', '/owner/assigned', '/owner/fees', '/owner/staff', '/platform', '/staff/invite', '/gym-setup',
 ]);
 
 const memberUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

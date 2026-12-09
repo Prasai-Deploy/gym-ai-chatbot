@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../design-system/components/Button';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -78,6 +78,7 @@ export function Login() {
             {resetRequested ? 'Back to sign-in' : 'Forgot password?'}
           </button>
         )}
+        {!recovery && !resetRequested && <Link to="/gym-setup" className="flex min-h-11 items-center text-sm text-staff-accent-text underline">Set up a new gym</Link>}
       </section>
     </main>
   );

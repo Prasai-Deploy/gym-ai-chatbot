@@ -1,10 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { trainerApi, AssignMemberPayload } from '../../../api/trainerApi';
 
+const trainerDetailKey = ['owner', 'trainers', 'detail'] as const;
+
 export const TRAINER_QUERY_KEYS = {
   all: ['owner', 'trainers'] as const,
   list: (search?: string) => ['owner', 'trainers', 'list', search || ''] as const,
-  detail: (trainerUserId: string) => ['owner', 'trainers', 'detail', trainerUserId] as const,
+  details: trainerDetailKey,
+  detail: (trainerUserId: string) => [...trainerDetailKey, trainerUserId] as const,
 };
 
 export function isTrainerAccessDenied(error: unknown) {

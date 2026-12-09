@@ -1,5 +1,15 @@
 # STRIVA hosted verification results
 
+## Phase 0 follow-up
+
+| Environment | Status | Evidence |
+| --- | --- | --- |
+| Production-linked Supabase | FAILED | At `2026-12-09 06:50:28 UTC`, a read-only catalog transaction on `nkbgcepqpxyorrxynmfj` again showed all eight table privileges for `service_role` on `gym_member_fee_entries`, `gym_plan_periods`, and `gym_plan_versions`. All three are owned by `postgres`, have RLS enabled, and showed no effective table privileges for `anon` or `authenticated` in this check. |
+| Production-facing public configuration | VERIFIED | A fresh GET on December 9 returned `READY` and confirmed the public project ref `nkbgcepqpxyorrxynmfj`. Hostinger deployment and artifact metadata remain open. |
+| Distinct staging target | BLOCKED | The authorized Supabase project list returned one STRIVA project, the ref already linked to the production-facing domain. Its development branch list was empty in the same verification window. The release owner confirmed that only one STRIVA project exists and directed remaining tests to stay local without provisioning staging. |
+
+The release decision remains **RELEASE BLOCKED — VERIFIED SECURITY OR DATA-INTEGRITY DEFECT**. The checks above used provider inventory and effective privilege reads. They did not execute application RPCs, inspect customer records, or change permissions. [Deployment map](STRIVA-HOSTINGER-SUPABASE-DEPLOYMENT-MAP.md) · [Ledger migration and catalog proposal](STRIVA-LEDGER-APPEND-ONLY-REMEDIATION-PLAN.md)
+
 **RELEASE BLOCKED — VERIFIED SECURITY OR DATA-INTEGRITY DEFECT**
 
 The Supabase project published by `stirva.space` gives its backend `service_role` direct `UPDATE`, `DELETE` and `TRUNCATE` privileges on the manual fee ledger and plan-period ledger. The plan version catalog also allows `INSERT`. These effective grants contradict the checked-in append-only and read-only contracts. The role has `BYPASSRLS`, so enabled RLS does not provide the missing write restriction. This verifies a database permission defect. Collection used read-only catalog queries and public GETs. No records or RPC effects were tested through writes. [Manual fee migration](../../backend/supabase/migrations/20261207144455_phase2_manual_member_fees.sql#L42) · [Plan ledger contract and assertions](../../backend/supabase/migrations/202612020002_gym_plan_ledger.sql#L51)
@@ -152,3 +162,12 @@ Source is the Supabase relation catalog at 2026-12-08 19:09:16 UTC. No sampled r
 | `public.organizations` | SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | Members view assigned organization (SELECT to authenticated)<br>Owners update organization (UPDATE to authenticated) |
 | `public.profiles` | SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | Users can read own profile (SELECT to PUBLIC)<br>Users can update own profile (UPDATE to PUBLIC) |
 | `public.trainer_member_assignments` | SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | Manage organization trainer assignments (ALL to authenticated)<br>View organization trainer assignments (SELECT to authenticated) |
+## December 9 rollout preflight
+
+The production domain returned HTTP 200 and `READY` at `/health/ready`. The new `/api/v1/identity/gym-setup` endpoint returned HTTP 404. These observations establish public readiness and the absence of the new route at the time of the check. The exact Hostinger deployment revision, artifact identity, and rollback pair remain unverified.
+
+A read-only catalog transaction at 08:55 UTC reconfirmed the full eight PostgreSQL table privileges for `service_role` on the fee ledger, plan-period ledger, plan version catalog, member details, and member import history. The sampled browser roles had no effective table privileges on those five objects. The catalog, details, and import tables were owned by `postgres`, had RLS enabled, and had one direct owner grantor without grant options. The scoped preflight found no relevant column-level grants or SET-role targets for `service_role`. The hosted `public` and `private` schemas both allowed `postgres` to create objects.
+
+A separate read-only check found zero rows in the hosted plan version catalog. The release owner needs to review which commercial terms, if any, are approved for publication before enabling plan-period assignment. No commercial terms were published. [Canonical catalog definition](../../backend/supabase/migrations/202612020002_gym_plan_ledger.sql)
+
+**Decision remains RELEASE BLOCKED — VERIFIED SECURITY OR DATA-INTEGRITY DEFECT.** The new local permission candidate preserves the read and write operations each table requires. Hosted application and verification remain separate actions for the authorized release operator. [Local candidate](../../backend/supabase/migrations/20261209085646_restore_gym_data_permissions.sql)

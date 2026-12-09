@@ -36,6 +36,7 @@
     "date-fns": "^4.1.0",
     "dotenv": "^17.2.3",
     "eslint-plugin-react": "^7.37.5",
+    "exceljs-community": "5.3.0",
     "express": "^4.22.3",
     "express-session": "^1.19.0",
     "groq-sdk": "^1.2.0",
@@ -86,6 +87,9 @@
     "vite": "^6.4.6"
   },
   "overrides": {
+    "archiver": {
+      "readdir-glob": "4.0.0"
+    },
     "form-data": "^4.0.7",
     "esbuild": "^0.28.1",
     "js-yaml": "^4.3.3",

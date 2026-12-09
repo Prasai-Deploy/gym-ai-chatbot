@@ -31,13 +31,13 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
         <span className="text-staff-text font-semibold">{total}</span> {membersOnly ? (total === 1 ? 'member' : 'members') : (total === 1 ? 'person' : 'people')}
       </div>
 
-      <div className="flex items-center gap-2">
+      <nav aria-label="Member directory pages" className="flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
           onClick={() => onPageChange(page - 1)}
           disabled={page <= 1}
           aria-label="Previous page"
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-staff-surface border border-staff-line text-staff-muted hover:text-staff-text hover:border-staff-line disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
+          className="flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-xl bg-staff-surface border border-staff-line text-staff-muted hover:text-staff-text hover:border-staff-line focus-visible:outline-2 focus-visible:outline-staff-accent-text disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           <span>Previous</span>
@@ -52,12 +52,12 @@ export const OwnerMemberPagination: React.FC<OwnerMemberPaginationProps> = ({
           onClick={() => onPageChange(page + 1)}
           disabled={page >= totalPages}
           aria-label="Next page"
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-staff-surface border border-staff-line text-staff-muted hover:text-staff-text hover:border-staff-line disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
+          className="flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-xl bg-staff-surface border border-staff-line text-staff-muted hover:text-staff-text hover:border-staff-line focus-visible:outline-2 focus-visible:outline-staff-accent-text disabled:opacity-40 disabled:cursor-not-allowed transition-all font-semibold"
         >
           <span>Next</span>
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
-      </div>
+      </nav>
     </div>
   );
 };
