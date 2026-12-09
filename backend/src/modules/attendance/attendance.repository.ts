@@ -30,6 +30,7 @@ export class AttendanceRepository {
     }
     if (error?.code === 'P0002' || error?.code === 'PGRST202') return null;
     if (error?.code === '23505') throw new ConflictError('Member already has an active check-in.');
+    if (error?.code === 'PT403') throw new PublicAppError('MEMBER_INACTIVE', 'Reactivate this member before starting a new check-in.', 403);
     if (error?.code === '42501') throw new ForbiddenError('Attendance location does not belong to this organization');
     if (error || !data) throw new DatabaseError('Unable to record attendance check-in');
     return data as AttendanceRecord;
@@ -48,6 +49,7 @@ export class AttendanceRepository {
       .select()
       .single();
 
+    if (error?.code === 'PT403') throw new PublicAppError('MEMBER_INACTIVE', 'Reactivate this member before starting a new check-in.', 403);
     if (error || !data) return null;
     return data as AttendanceRecord;
   }

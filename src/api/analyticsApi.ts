@@ -126,10 +126,11 @@ export interface AnalyticsQueryParams {
   to?: string;
 }
 
-export type GymExportDataset = 'members' | 'attendance' | 'trainer-assignments' | 'fees';
+export type GymExportDataset = 'members' | 'attendance' | 'trainer-assignments' | 'fees' | 'all';
+export type GymExportFormat = 'csv' | 'xlsx';
 
 export const analyticsApi = {
-  exportGymRecords: async (dataset: GymExportDataset, params?: { from: string; to: string }): Promise<Blob> => {
+  exportGymRecords: async (dataset: GymExportDataset, params?: { from?: string; to?: string; format?: GymExportFormat }): Promise<Blob> => {
     try {
       return await httpClient.get<Blob, Blob>(`/organizations/current/exports/${dataset}`, { params, responseType: 'blob' });
     } catch (error) {

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { analyticsApi, type GymExportDataset } from '../../api/analyticsApi';
+import { analyticsApi, type GymExportDataset, type GymExportFormat } from '../../api/analyticsApi';
 import { Button } from '../components/Button';
 
 const datasets: Record<GymExportDataset, string> = {
+  all: 'All available records',
   members: 'Member directory',
   attendance: 'Attendance',
   'trainer-assignments': 'Active trainer assignments',
@@ -17,11 +18,13 @@ function indiaDate(daysAgo: number) {
 
 export function GymExportPanel() {
   const [dataset, setDataset] = useState<GymExportDataset>('members');
+  const [format, setFormat] = useState<GymExportFormat>('csv');
   const [from, setFrom] = useState(() => indiaDate(29));
   const [to, setTo] = useState(() => indiaDate(0));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dated = dataset === 'attendance' || dataset === 'fees';
+  const dated = dataset === 'attendance' || dataset === 'fees' || dataset === 'all';
+  const downloadFormat = dataset === 'all' ? 'xlsx' : format;
 
   async function download(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,18 +32,18 @@ export function GymExportPanel() {
     setPending(true);
     setError(null);
     try {
-      const file = await analyticsApi.exportGymRecords(dataset, dated ? { from, to } : undefined);
+      const file = await analyticsApi.exportGymRecords(dataset, { format: downloadFormat, ...(dated ? { from, to } : {}) });
       const url = URL.createObjectURL(file);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `striva-${dataset}.csv`;
+      link.download = `striva-${dataset}.${downloadFormat}`;
       document.body.appendChild(link);
       try { link.click(); } finally {
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not download the CSV.');
+      setError(failure instanceof Error ? failure.message : 'Could not download gym records.');
     } finally {
       setPending(false);
     }
@@ -55,6 +58,12 @@ export function GymExportPanel() {
             {Object.entries(datasets).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
+        <label className="min-w-0 text-sm text-staff-muted">File format
+          <select className={field} value={downloadFormat} disabled={pending || dataset === 'all'} onChange={event => setFormat(event.target.value as GymExportFormat)}>
+            <option value="csv">CSV</option>
+            <option value="xlsx">Excel workbook (.xlsx)</option>
+          </select>
+        </label>
         {dated && (
           <>
             <label className="text-sm text-staff-muted">From
@@ -65,9 +74,12 @@ export function GymExportPanel() {
             </label>
           </>
         )}
-        <Button type="submit" className="min-h-11" disabled={pending}>{pending ? 'Preparing CSV…' : 'Download CSV'}</Button>
+        <Button type="submit" className="min-h-11" disabled={pending}>{pending ? 'Preparing download…' : downloadFormat === 'xlsx' ? 'Download Excel' : 'Download CSV'}</Button>
       </form>
-      {dated && <p className="text-xs text-staff-muted">Select up to 90 days using India calendar dates.</p>}
+      {dated && <p className="text-xs text-staff-muted">
+        {dataset === 'all' ? 'The workbook includes the member directory, active trainer assignments, and attendance and fee history for the selected dates. ' : ''}
+        Select up to 90 days using India calendar dates.
+      </p>}
       {error && <p role="alert" className="text-sm text-staff-danger">{error}</p>}
     </section>
   );

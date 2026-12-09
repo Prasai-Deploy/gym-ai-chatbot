@@ -70,6 +70,12 @@ export const envSchema = z.object({
   SUPABASE_URL: z.string().url(),
   SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
+  STRIVA_SELF_SERVICE_GYM_SETUP: z.enum(['true', 'false']).default('false'),
+  STRIVA_AUTOMATIC_MEMBERSHIP_RENEWAL: z.enum(['true', 'false']).default('false'),
+  STRIVA_MEMBER_CALLBACKS: z.enum(['true', 'false']).default('false'),
+  RESEND_API_KEY: z.string().trim().optional(),
+  RESEND_FROM_EMAIL: z.string().trim().optional(),
+  RESEND_WEBHOOK_SECRET: z.string().trim().optional(),
   DATABASE_URL: z
     .string()
     .trim()

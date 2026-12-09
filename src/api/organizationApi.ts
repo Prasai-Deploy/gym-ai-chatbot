@@ -73,11 +73,13 @@ export interface MemberDetailView {
 }
 
 export interface MemberChanges {
-  name: string;
-  email: string | null;
-  phone: string | null;
-  status: 'active' | 'inactive';
-  renewalDate: string | null;
+  name?: string;
+  email?: string | null;
+  phone?: string | null;
+  status?: 'active' | 'inactive';
+  renewalDate?: string | null;
+  membershipStartDate?: string;
+  membershipDurationMonths?: number;
 }
 
 export interface MemberImportResult {
@@ -86,6 +88,12 @@ export interface MemberImportResult {
   duplicates: number;
   invalid: number;
   rows: Array<{ rowNumber: number; status: 'ready' | 'created' | 'duplicate' | 'invalid'; name?: string; reason?: string }>;
+}
+
+export interface MemberRenewalRule {
+  available: boolean;
+  durationMonths: number | null;
+  lastRenewal: { previousDate: string; renewedThrough: string; recordedAt: string } | null;
 }
 
 export const organizationApi = {
@@ -97,6 +105,10 @@ export const organizationApi = {
     httpClient.post(`/organizations/current/members/import/${confirm ? 'confirm' : 'preview'}`, csv, {
       headers: { 'Content-Type': 'text/csv; charset=utf-8' },
     }),
+  getMemberRenewalRule: (memberId: string): Promise<{ data: MemberRenewalRule }> =>
+    httpClient.get(`/organizations/current/members/${memberId}/automatic-renewal`),
+  setMemberRenewalRule: (memberId: string, durationMonths: number | null): Promise<{ data: MemberRenewalRule }> =>
+    httpClient.put(`/organizations/current/members/${memberId}/automatic-renewal`, { durationMonths }),
   getUserOrganizations: async () => httpClient.get('/organizations'),
   getCurrentOrganization: async () => httpClient.get('/organizations/current'),
   getOverview: async () => httpClient.get('/organizations/current/overview'),

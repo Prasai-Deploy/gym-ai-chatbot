@@ -10,7 +10,7 @@ export async function downloadGymExport(req: Request, res: Response, next: NextF
     const orgId = req.organizationContext?.organizationId;
     if (!orgId || !req.user?.id) throw new ForbiddenError('Verified gym access required.');
     const result = await gymExports.download(orgId, req.params.dataset, req.query);
-    res.set('Cache-Control', 'private, no-store').type('text/csv').attachment(result.filename).send(result.body);
+    res.set('Cache-Control', 'private, no-store').attachment(result.filename).type(result.contentType).send(result.body);
   } catch (error) {
     next(error);
   }

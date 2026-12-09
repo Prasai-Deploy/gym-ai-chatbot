@@ -63,6 +63,10 @@ The member directory returns the canonical gym membership `id`, a nullable legac
 | `POST /organizations/current/members/import/preview` | Accepts a UTF-8 `text/csv` body and returns row status and counts. The template fields are `name,email,phone,status,renewal_date`. The limit is 2,000 records and 1 MiB. |
 | `POST /organizations/current/members/import/confirm` | Revalidates the CSV and creates eligible rows. Repeating the same file returns the recorded outcome for that gym. |
 
+Owners can open a profile by its full member ID using the existing gym-scoped detail route. The profile displays the ID for copying. Mark inactive and reactivate use the usual `PATCH` route with only `status` in the body and preserve the member’s linked history. The profile launches email or WhatsApp for contacts that support those channels. The owner reviews and sends the message in their chosen app.
+
+On create or edit, pass both `membershipStartDate` and `membershipDurationMonths` (1–36 whole calendar months) to derive the stored valid-through date. Supply an explicit `renewalDate` separately for a date correction or to clear a date. If the corresponding day of the target month exists, the term ends the previous day. If that day is missing, the term ends on the target month’s last day. The browser converts the first sheet of a supported Excel workbook to CSV before the same preview and confirmation requests.
+
 New members default to active. Membership status accepts `active` or `inactive`; renewal dates use `YYYY-MM-DD`. Matching name and contact within a gym produces `409` on a manual create or contact change. CSV import also flags a name-only match for review. Invalid data returns `400`, out-of-scope member IDs return `404` on edits, and oversized uploads return `413 CSV_TOO_LARGE`.
 
 `POST /attendance/checkin` and `GET /attendance/history` accept `memberId` or the legacy `userId`. `POST /trainers/assignments` accepts `trainerUserId` with either `memberId` or the legacy `memberUserId`. Trainer and attendance responses include the canonical member ID where available. Owner attendance analytics count accountless and linked members.
@@ -79,9 +83,11 @@ The primary location's timezone defines the gym's reporting day, with the organi
 
 When neither timezone setting is valid, `reportingDay` and daily counts are `null`, and `recentActivity` and trend `days` are empty. Open-session reads and checkout remain available.
 
+The inactive-member migration blocks new active visits for an inactive gym member, including canonical check-ins, linked-user check-ins and legacy direct attendance writes. The check-in API returns `403 MEMBER_INACTIVE`. Checkout of an existing visit remains available after deactivation. Reactivation restores eligibility under the usual location, role, and duplicate checks.
+
 ### Gym record exports
 
-`GET /api/v1/organizations/current/exports/:dataset` downloads a UTF-8 CSV for verified owners and scoped platform administrators. The verified explicit-organization route provides the same capability. Each export includes the gym’s own records.
+`GET /api/v1/organizations/current/exports/:dataset` downloads a UTF-8 CSV by default. Set `format=xlsx` for an Excel workbook. Verified owners and scoped platform administrators can also use the verified explicit-organization route. Each export includes the selected gym’s records.
 
 | Dataset | Contents |
 | --- | --- |
@@ -89,8 +95,31 @@ When neither timezone setting is valid, `reportingDay` and daily counts are `nul
 | `attendance` | Visit times, status, member IDs, and gym location for check-ins in the selected period. |
 | `trainer-assignments` | Current assignments for active trainers and their member IDs. |
 | `fees` | Fee ledger entries recorded in the selected period, including paise amounts, corrections, and the recording actor. |
+| `all` | Excel-only workbook with one tab per available dataset. Attendance and fees use the selected period. |
 
-Attendance and fee exports require `from` and `to` dates in `YYYY-MM-DD`, covering up to 90 inclusive India calendar days. The export returns `413 GYM_EXPORT_LIMIT` if it exceeds 20,000 rows. CSV text that would be interpreted as a spreadsheet formula is escaped, and download responses use `Cache-Control: private, no-store`.
+Attendance, fee, and combined exports require `from` and `to` dates in `YYYY-MM-DD`, covering up to 90 inclusive India calendar days. The export returns `413 GYM_EXPORT_LIMIT` if any dataset exceeds 20,000 rows. CSV text that would be interpreted as a spreadsheet formula is escaped. Excel string cells stay literal, including names or phone numbers with formula-like prefixes. Download responses use `Cache-Control: private, no-store`.
+
+### Automatic member renewal
+
+With `STRIVA_AUTOMATIC_MEMBERSHIP_RENEWAL=true`, an active gym owner can use `GET /api/v1/organizations/current/members/:memberId/automatic-renewal` to read the opt-in and the latest automatic extension. A `PUT` to the same URL accepts `{ "durationMonths": 1 }` through 36, or `{ "durationMonths": null }` to turn it off. Enable only for active members with a current date and an available gym timezone. When the flag is off, the read returns `available: false` and the write returns `503`.
+
+The job checks for due extensions each minute while the backend runs. An opted-in membership can be extended after its valid-through day in the same timezone used for attendance. Manual inactivity and missing dates pause automatic extension. It can catch up missed periods. For dates more than ten years old, correct the date manually. Each extension records the old and new dates, the staff member who configured renewal, and the job timestamp. Automatic renewal writes no fees or payments.
+
+### Member emails and callback requests
+
+Only an active owner of the verified gym can use the staff routes under `/api/v1/organizations/current`.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /callbacks` | Returns the oldest 25 open callback requests for the gym. |
+| `POST /callbacks/:callbackId/resolve` | Marks a submitted request as handled. Repeating the action returns the same success. |
+| `POST /members/:memberId/callback-link` | Issues a private link token and expiry. A replacement revokes the previous unsubmitted token. An open submitted request must be handled first. |
+| `GET /members/:memberId/emails` | Returns the latest 10 email records with subject, time, and delivery status. |
+| `POST /members/:memberId/emails` | Accepts `requestId`, `expectedEmail`, `subject`, and plain-text `text`. The server checks the expected address against the member record, binds retries to the original request, and limits each gym to 30 new email requests per hour. |
+
+`POST /api/v1/member-callbacks/request` accepts the private token in the JSON body and returns `204` without membership or contact details. An unavailable or expired token returns `404`. Valid submissions apply once. Tokens last seven days and the database stores their digests.
+
+`POST /api/v1/member-email/resend-webhook` requires a valid timestamped signature over the raw Resend event. Delivery status uses the latest known event per provider ID. The app records the subject and outcome. The email body is sent to Resend and excluded from the application history.
 
 ### Manual member fees
 
@@ -131,6 +160,12 @@ If a plan read or save confirms that access is unavailable, the client clears th
 - `GET /api/v1/organizations/current/plan` and `GET /api/v1/organizations/:id/plan` return the current calendar-month plan for an authorized owner or scoped platform administrator. A gym with no current assignment receives `data: null`. Dates follow the India calendar, and `endsOn` is exclusive. Prices are integers in paise.
 - `POST /api/v1/organizations/:id/plan-periods` records a plan month for a verified gym. Only a platform super administrator may call it. The body takes `plan` (`starter`, `growth` or `pro`), `version`, `startsOn` (the first day of a month, `YYYY-MM-01`), and `requestKey` (UUID). Submitting the same key and terms again succeeds without another record. A different assignment for the same month, or reusing the key with different terms, returns `409 GYM_PLAN_MONTH_CONFLICT`.
 - A recorded month is an operator assignment. Checkout and recurring payment collection remain retired. The plan’s price and limits describe its commercial terms. Existing membership operations retain their current access rules until plan enforcement is implemented.
+
+## Self-service gym setup
+
+`GET /api/v1/identity/gym-setup` reports whether `STRIVA_SELF_SERVICE_GYM_SETUP` is enabled. For an eligible verified account, `POST /api/v1/identity/gym-setup` accepts `name`, `slug`, `locationName`, and a named `timezone`. The authenticated identity becomes the owner of the newly created gym and its first location. The same owner can retry with the same slug. Attempts to use another gym’s slug or start a second gym through self-service return `409`.
+
+To enable online signup after migration review, configure Supabase email confirmation and allow the app’s `/auth/callback?flow=owner-setup` URL for the intended host. The backend requires a confirmed email as reported by Supabase Auth. Enable the server flag only once the provider enforces email verification. This uses the existing Supabase project.
 
 ## Platform gym administration
 

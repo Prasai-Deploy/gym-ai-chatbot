@@ -10,6 +10,7 @@ import { errorHandler } from '@middleware/errorHandler';
 import { healthRouter } from './health';
 import { publicConfigRouter } from './publicConfig';
 import { NotFoundError, PublicAppError } from '@errors/AppError';
+import { registerMemberEmailWebhook, registerPublicMemberCallback } from '@modules/organization/gymMemberCommunications.controller';
 
 export const app = express();
 
@@ -48,6 +49,9 @@ app.use([
   next(new PublicAppError('CONSUMER_APP_RETIRED', 'This feature has been retired.', 410));
 });
 
+// The provider signs the original JSON bytes.
+registerMemberEmailWebhook(app);
+
 // Parsing & Compression
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -68,6 +72,7 @@ if (process.env.NODE_ENV !== 'test') {
 app.use('/health', healthRouter);
 app.use('/api/v1/health', healthRouter);
 app.use('/api/v1/public-config', publicConfigRouter);
+registerPublicMemberCallback(app);
 
 import { identityRouter } from '../modules/identity/routes';
 import { adminExerciseRouter } from '../modules/exercise/routes';

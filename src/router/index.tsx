@@ -6,6 +6,8 @@ import { LandingPage } from '../pages/LandingPage';
 const StaffSessionLayout = lazy(() => import('../providers/StaffSessionLayout').then(module => ({ default: module.StaffSessionLayout })));
 const ProtectedRoute = lazy(() => import('../components/ProtectedRoute').then(module => ({ default: module.ProtectedRoute })));
 const Login = lazy(() => import('../components/Login').then(module => ({ default: module.Login })));
+const GymSetup = lazy(() => import('../pages/GymSetup').then(module => ({ default: module.GymSetup })));
+const MemberCallback = lazy(() => import('../pages/MemberCallback').then(module => ({ default: module.MemberCallback })));
 const AuthCallback = lazy(() => import('../pages/AuthCallback').then(module => ({ default: module.AuthCallback })));
 const AcceptStaffInvite = lazy(() => import('../pages/AcceptStaffInvite').then(module => ({ default: module.AcceptStaffInvite })));
 const OwnerLayout = lazy(() => import('../features/owner/layout/OwnerLayout').then(module => ({ default: module.OwnerLayout })));
@@ -31,8 +33,10 @@ export function AppRouter() {
     <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/member-callback" element={<MemberCallback />} />
         <Route element={<StaffSessionLayout />}>
           <Route path="/login" element={<Login />} />
+          <Route path="/gym-setup" element={<GymSetup />} />
           <Route path="/auth/callback" element={<AuthCallback />} />
           <Route path="/staff/invite" element={<AcceptStaffInvite />} />
           <Route path="/platform" element={<ProtectedRoute><PlatformAdminPage /></ProtectedRoute>} />

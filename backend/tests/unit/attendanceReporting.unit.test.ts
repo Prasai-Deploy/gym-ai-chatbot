@@ -141,6 +141,33 @@ describe('gym attendance day and open sessions', () => {
     expect(report.recentActivity[0]).toMatchObject({ id: 'overnight', checkedInToday: false, checkedOutToday: true });
   });
 
+  it('counts both occurrences of the repeated hour and stops at midnight on the 25-hour day', async () => {
+    const fallBackStart = '2026-11-01T04:00:00.000Z';
+    const fallBackEnd = '2026-11-02T05:00:00.000Z';
+    const lastMinute = '2026-11-02T04:59:59.999Z';
+    vi.setSystemTime(new Date(lastMinute));
+    const { repository } = fixture([
+      visit('previous-day', '2026-11-01T03:59:59.999Z', fallBackStart),
+      visit('first-0130', '2026-11-01T05:30:00.000Z', '2026-11-01T06:00:00.000Z'),
+      visit('second-0130', '2026-11-01T06:30:00.000Z', fallBackEnd),
+      visit('last-minute', lastMinute),
+      visit('next-day', fallBackEnd, fallBackEnd),
+    ]);
+
+    const reporting = await repository.getTodayOverview(gym);
+    expect(reporting.reportingDay).toEqual({ date: '2026-11-01', timezone: 'America/New_York' });
+    expect(reporting.totalCheckInsToday).toBe(3);
+    expect(reporting.completedVisitsToday).toBe(2);
+    expect((await repository.getCheckInTrend(gym)).days.at(-1)).toEqual({ date: '2026-11-01', checkIns: 3 });
+
+    vi.setSystemTime(new Date(fallBackEnd));
+    const nextDay = await repository.getTodayOverview(gym);
+    expect(nextDay.reportingDay?.date).toBe('2026-11-02');
+    expect(nextDay.totalCheckInsToday).toBe(1);
+    expect(nextDay.completedVisitsToday).toBe(2);
+    expect(nextDay.activeSessions.map(record => record.id)).toEqual(['last-minute']);
+  });
+
   it('uses a persisted branding timezone when the primary location has no valid setting', async () => {
     vi.setSystemTime(new Date('2026-03-08T18:30:00Z'));
     const { repository } = fixture([

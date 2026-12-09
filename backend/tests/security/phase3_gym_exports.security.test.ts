@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { parse } from 'csv-parse/sync';
 import { describe, expect, it, vi } from 'vitest';
+import { Workbook } from 'exceljs-community';
 import { GymExportService, gymCsv } from '../../src/modules/organization/gymExport.service';
 
 describe('gym pilot CSV export', () => {
@@ -41,5 +42,26 @@ describe('gym pilot CSV export', () => {
     const service = new GymExportService({ rpc } as unknown as SupabaseClient);
     await expect(service.download('verified-gym', 'attendance', { from: '2026-12-01', to: '2026-12-07' }))
       .rejects.toMatchObject({ statusCode: 413, code: 'GYM_EXPORT_LIMIT' });
+  });
+
+  it('exports a single scoped workbook with separate sheets and literal spreadsheet strings', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [], error: null })
+      .mockResolvedValueOnce({ data: [['id', '=1+1', null, '+919123456789', 'active', null, '2026-12-01']], error: null });
+    const service = new GymExportService({ rpc } as unknown as SupabaseClient);
+    const range = { from: '2026-12-01', to: '2026-12-08' };
+    const result = await service.download('verified-gym', 'all', { ...range, format: 'xlsx' });
+    expect(result.filename).toBe('striva-all.xlsx');
+    expect(result.contentType).toMatch(/spreadsheetml/);
+    const workbook = new Workbook();
+    await workbook.xlsx.load(result.body as Buffer);
+    expect(workbook.worksheets.map(sheet => sheet.name)).toEqual(['Members', 'Attendance', 'Trainer assignments', 'Fee history']);
+    expect(workbook.getWorksheet('Members')?.getCell('B2').value).toBe('=1+1');
+    expect(workbook.getWorksheet('Members')?.getCell('D2').value).toBe('+919123456789');
+    expect(rpc.mock.calls.map(([, args]) => args)).toEqual([
+      { p_org: 'verified-gym', p_dataset: 'members', p_from: null, p_to: null },
+      { p_org: 'verified-gym', p_dataset: 'attendance', p_from: range.from, p_to: range.to },
+      { p_org: 'verified-gym', p_dataset: 'trainer-assignments', p_from: null, p_to: null },
+      { p_org: 'verified-gym', p_dataset: 'fees', p_from: range.from, p_to: range.to },
+    ]);
   });
 });

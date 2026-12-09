@@ -15,22 +15,29 @@ function isPlanAccessDenied(error: unknown) {
   return [401, 403, 404].includes((error as { status?: number } | null)?.status ?? 0);
 }
 
-function PlanEditor({ kind, plan, save }: {
+function isPlanConflict(error: unknown) {
+  return (error as { status?: number } | null)?.status === 409;
+}
+
+function PlanEditor({ kind, plan, refreshFailed, save }: {
   kind: MemberPlanKind;
   plan?: MemberPlan;
+  refreshFailed: boolean;
   save: (draft: MemberPlanDraft) => Promise<void>;
 }) {
   const heading = useId();
   const hint = useId();
   const [draft, setDraft] = useState<MemberPlanDraft | null>(null);
   const [pending, setPending] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const stale = draft !== null && draft.expectedRevision !== (plan?.revision ?? 0);
+  const stale = draft !== null && (conflict || draft.expectedRevision !== (plan?.revision ?? 0));
+  const canSave = !pending && !stale && !refreshFailed;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || pending || stale) return;
+    if (!draft || !canSave) return;
     const title = draft.title.trim();
     const instructions = draft.instructions.trim();
     if (!title || !instructions) {
@@ -44,6 +51,7 @@ function PlanEditor({ kind, plan, save }: {
       setDraft(null);
       setSaved(true);
     } catch (failure) {
+      if (isPlanConflict(failure)) setConflict(true);
       setError(failure instanceof Error ? failure.message : 'Could not save the plan. Try again.');
     } finally {
       setPending(false);
@@ -52,6 +60,7 @@ function PlanEditor({ kind, plan, save }: {
 
   function edit() {
     setDraft({ title: plan?.title ?? '', instructions: plan?.instructions ?? '', expectedRevision: plan?.revision ?? 0 });
+    setConflict(false);
     setError(null);
     setSaved(false);
   }
@@ -59,7 +68,7 @@ function PlanEditor({ kind, plan, save }: {
   return (
     <section aria-labelledby={heading} className="min-w-0 space-y-3 rounded-lg border border-staff-line p-3 sm:p-4">
       <h3 id={heading} className="font-semibold text-staff-text">{labels[kind]}</h3>
-      {saved && <p role="status" className="text-sm text-staff-positive">Plan saved.</p>}
+      {saved && !refreshFailed && <p role="status" className="text-sm text-staff-positive">Plan saved.</p>}
       {draft ? (
         <form onSubmit={submit} aria-labelledby={heading} className="space-y-3 text-sm">
           <label className="block">
@@ -74,16 +83,19 @@ function PlanEditor({ kind, plan, save }: {
               onChange={event => setDraft({ ...draft, instructions: event.target.value })} />
           </label>
           <p id={hint} className="text-staff-muted">{prompts[kind]}</p>
-          {stale && <p role="alert" className="text-staff-warning">A newer version has been saved. Copy your draft if needed, then close it to review the saved plan.</p>}
+          {stale && <p role="alert" className="text-staff-warning">
+            {refreshFailed ? 'A newer version has been saved. Your draft is still here. Retry to load the saved plan.'
+              : 'A newer version has been saved. Copy your draft if needed, then close it to review the saved plan.'}
+          </p>}
           {error && !stale && <p role="alert" className="text-staff-danger">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending || stale}>{pending ? 'Saving…' : 'Save plan'}</Button>
+            <Button type="submit" disabled={!canSave}>{pending ? 'Saving…' : 'Save plan'}</Button>
             <Button type="button" variant="outline" disabled={pending} onClick={() => setDraft(null)}>
-              {stale ? 'Close draft and review saved plan' : 'Cancel'}
+              {stale && !refreshFailed ? 'Close draft and review saved plan' : 'Cancel'}
             </Button>
           </div>
         </form>
-      ) : (
+      ) : !refreshFailed && (
         <>
           {plan ? (
             <>
@@ -122,19 +134,22 @@ export function MemberPlans({ memberId, actorId, organizationId }: {
   });
   const savedPlans = plans.data;
   if (plans.isPending) return <p role="status" className="text-sm text-staff-muted">Loading plans…</p>;
-  if (plans.isError || savedPlans == null) return (
+  const readError = (
     <div className="space-y-2">
       <p role="alert" className="text-sm text-staff-danger">
-        {savedPlans === null ? 'Member plans are unavailable.' : plans.error?.message}
+        {savedPlans === null ? 'Member plans are unavailable.' : 'Unable to load member plans.'}
       </p>
       <Button type="button" variant="outline" onClick={() => void plans.refetch()}>Retry</Button>
     </div>
   );
+  if (savedPlans == null) return readError;
 
   return (
     <div className="space-y-3">
+      {plans.isError && readError}
       {kinds.map(kind => (
         <PlanEditor key={kind} kind={kind} plan={savedPlans.find(plan => plan.kind === kind)}
+          refreshFailed={plans.isError}
           save={async draft => {
             try {
               const { data } = await memberPlansApi.save(memberId, kind, draft);
@@ -146,7 +161,7 @@ export function MemberPlans({ memberId, actorId, organizationId }: {
               if (isPlanAccessDenied(error)) {
                 await queryClient.cancelQueries({ queryKey: key, exact: true });
                 queryClient.setQueryData<MemberPlan[] | null>(key, null);
-              } else if ((error as { status?: number } | null)?.status === 409) {
+              } else if (isPlanConflict(error)) {
                 await plans.refetch();
               }
               throw error;

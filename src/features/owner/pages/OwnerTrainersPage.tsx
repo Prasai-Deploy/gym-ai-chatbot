@@ -1,32 +1,44 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useOutletContext } from 'react-router-dom';
 import { Search, Dumbbell, Users, Eye, AlertCircle, RefreshCw, Loader2, UserPlus, AlertTriangle } from 'lucide-react';
-import { isTrainerAccessDenied, useOwnerTrainers, useTrainerDetail } from '../hooks/useOwnerTrainers';
+import { isTrainerAccessDenied, TRAINER_QUERY_KEYS, useOwnerTrainers, useTrainerDetail } from '../hooks/useOwnerTrainers';
 import { TrainerDetailDrawer } from '../components/TrainerDetailDrawer';
 import { AssignMemberForm } from '../components/AssignMemberForm';
 import { TrainerListItem } from '../../../api/trainerApi';
+import type { StaffWorkspace } from '../hooks/useOwnerAccess';
 
 export const OwnerTrainersPage: React.FC = () => {
+  const workspace = useOutletContext<StaffWorkspace>();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTrainerUserId, setSelectedTrainerUserId] = useState<string | null>(null);
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const trainerTrigger = useRef<HTMLButtonElement>(null);
-
+  const queryClient = useQueryClient();
 
   const { data: roster, isLoading, isError, error, refetch, isFetching } = useOwnerTrainers();
+  const accessDenied = isTrainerAccessDenied(error);
 
   // Load selected trainer details when drawer is open
   const { data: trainerDetail, isLoading: isLoadingDetail, isError: isDetailError, error: detailError, refetch: refetchDetail } = useTrainerDetail(
-    selectedTrainerUserId
+    accessDenied ? null : selectedTrainerUserId
   );
+
+  useEffect(() => {
+    if (!accessDenied) return;
+    setIsDetailDrawerOpen(false);
+    setIsAssignModalOpen(false);
+    setSelectedTrainerUserId(null);
+    queryClient.removeQueries({ queryKey: TRAINER_QUERY_KEYS.details });
+  }, [accessDenied, queryClient]);
 
   const handleViewTrainer = (trainer: TrainerListItem) => {
     setSelectedTrainerUserId(trainer.userId);
     setIsDetailDrawerOpen(true);
   };
 
-  const accessDenied = isTrainerAccessDenied(error);
-  const detailDenied = accessDenied || isTrainerAccessDenied(detailError);
+  const detailDenied = isTrainerAccessDenied(detailError);
   const visibleRoster = accessDenied ? undefined : roster;
   const query = searchTerm.trim().toLowerCase();
   const trainerList = (visibleRoster?.data ?? []).filter(trainer =>
@@ -59,7 +71,12 @@ export const OwnerTrainersPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {!accessDenied && workspace?.role === 'Organization Owner' && (
+              <Link to="/owner/staff#invite-trainer-heading" className="inline-flex min-h-11 items-center rounded-xl border border-staff-line px-4 text-sm font-semibold text-staff-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-staff-accent-text">
+                Invite trainer
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => refetch()}
@@ -132,7 +149,9 @@ export const OwnerTrainersPage: React.FC = () => {
                   {unassignedCount} {unassignedCount === 1 ? 'member is' : 'members are'} currently unassigned
                 </p>
                 <p className="text-xs text-staff-muted mt-0.5">
-                  Select a trainer below to assign incoming members and balance coaching loads.
+                  {availableTrainer ? 'Select a trainer below to assign incoming members.'
+                    : summary?.activeTrainers ? 'Clear your search to choose an active trainer.'
+                      : 'Add or reactivate a trainer to assign members.'}
                 </p>
               </div>
             </div>
@@ -257,33 +276,35 @@ export const OwnerTrainersPage: React.FC = () => {
         )}
       </main>
 
-      <TrainerDetailDrawer
-        isOpen={isDetailDrawerOpen && !accessDenied}
-        onClose={() => {
-          if (isAssignModalOpen) setIsAssignModalOpen(false);
-          else {
-            setIsDetailDrawerOpen(false);
-            setSelectedTrainerUserId(null);
-          }
-        }}
-        returnFocusRef={trainerTrigger}
-        trainer={detailDenied ? null : trainerDetail ?? null}
-        isLoading={isLoadingDetail}
-        isError={isDetailError}
-        onRetry={() => void refetchDetail()}
-        onOpenAssignModal={() => setIsAssignModalOpen(true)}
-        onAssignmentChange={() => {
-          refetch();
-          refetchDetail();
-        }}
-        assignment={isAssignModalOpen && selectedTrainerUserId && trainerDetail?.status === 'active' && !isDetailError && !detailDenied ? (
-          <AssignMemberForm key={selectedTrainerUserId}
-            onClose={() => setIsAssignModalOpen(false)}
-            trainerUserId={selectedTrainerUserId}
-            trainerName={trainerDetail?.name || 'Selected trainer'}
-            onAssignSuccess={() => { void refetch(); void refetchDetail(); }} />
-        ) : undefined}
-      />
+      {!accessDenied && (
+        <TrainerDetailDrawer
+          isOpen={isDetailDrawerOpen}
+          onClose={() => {
+            if (isAssignModalOpen) setIsAssignModalOpen(false);
+            else {
+              setIsDetailDrawerOpen(false);
+              setSelectedTrainerUserId(null);
+            }
+          }}
+          returnFocusRef={trainerTrigger}
+          trainer={detailDenied ? null : trainerDetail ?? null}
+          isLoading={isLoadingDetail}
+          isError={isDetailError}
+          onRetry={() => void refetchDetail()}
+          onOpenAssignModal={() => setIsAssignModalOpen(true)}
+          onAssignmentChange={() => {
+            refetch();
+            refetchDetail();
+          }}
+          assignment={isAssignModalOpen && selectedTrainerUserId && trainerDetail?.status === 'active' && !isDetailError && !detailDenied ? (
+            <AssignMemberForm key={selectedTrainerUserId}
+              onClose={() => setIsAssignModalOpen(false)}
+              trainerUserId={selectedTrainerUserId}
+              trainerName={trainerDetail?.name || 'Selected trainer'}
+              onAssignSuccess={() => { void refetch(); void refetchDetail(); }} />
+          ) : undefined}
+        />
+      )}
     </div>
   );
 };

@@ -69,7 +69,7 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
               value={roleFilter}
               onChange={(e) => onRoleChange(e.target.value)}
               aria-label="Filter by role"
-              className="bg-transparent text-staff-muted text-xs sm:text-sm font-semibold focus:outline-none cursor-pointer py-2"
+              className="min-h-11 bg-transparent text-staff-muted text-xs sm:text-sm font-semibold cursor-pointer py-2 focus-visible:outline-2 focus-visible:outline-staff-accent-text"
             >
               <option value="all" className="bg-staff-surface text-staff-text">All Roles</option>
               <option value="Member" className="bg-staff-surface text-staff-text">Members Only</option>
@@ -85,7 +85,7 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
         </div>
       </div>
 
-      <p id="member-search-hint" className="text-xs text-staff-muted">For phone search, enter digits without spaces or punctuation.</p>
+      <p id="member-search-hint" className="text-xs text-staff-muted">For phone search, enter local digits or the full international number beginning with +. Leave out spaces and separators.</p>
 
       {/* Status Filter Chips */}
       <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
@@ -95,6 +95,7 @@ export const OwnerMemberFilters: React.FC<OwnerMemberFiltersProps> = ({
             <button
               key={opt.id}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onStatusChange(opt.id)}
               className={`px-4 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-staff-accent-text cursor-pointer ${
                 isSelected

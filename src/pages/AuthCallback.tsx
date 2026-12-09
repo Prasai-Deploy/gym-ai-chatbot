@@ -6,11 +6,11 @@ import { useAuth } from '../context/AuthContext';
 export function AuthCallback() {
   const navigate = useNavigate();
   const { search } = useLocation();
-  const recovery = new URLSearchParams(search).get('flow') === 'recovery';
+  const flow = new URLSearchParams(search).get('flow');
   const { rehydrate } = useAuth();
 
   useEffect(() => {
-    if (!recovery) {
+    if (flow !== 'recovery' && flow !== 'owner-setup') {
       navigate('/login', { replace: true });
       return;
     }
@@ -19,6 +19,7 @@ export function AuthCallback() {
     let authSubscription: { unsubscribe(): void } | undefined;
     let timeout: number | undefined;
     let restoring = false;
+    const fallback = flow === 'owner-setup' ? '/login?returnTo=%2Fgym-setup' : '/login';
 
     const restore = async () => {
       if (!isMounted || restoring) return;
@@ -26,7 +27,7 @@ export function AuthCallback() {
       window.clearTimeout(timeout);
       authSubscription?.unsubscribe();
       const user = await rehydrate();
-      if (isMounted) navigate(user ? '/login?recovery=1' : '/login', { replace: true });
+      if (isMounted) navigate(user ? (flow === 'owner-setup' ? '/gym-setup' : '/login?recovery=1') : fallback, { replace: true });
     };
 
     const handleCallback = async () => {
@@ -34,8 +35,7 @@ export function AuthCallback() {
         const { data: { session }, error } = await supabase.auth.getSession();
         
         if (error) {
-          console.error('Auth callback error:', error);
-          if (isMounted) navigate('/login', { replace: true });
+          if (isMounted) navigate(fallback, { replace: true });
           return;
         }
         
@@ -47,12 +47,11 @@ export function AuthCallback() {
           });
           authSubscription = data.subscription;
           timeout = window.setTimeout(() => {
-            if (isMounted && !restoring) navigate('/login', { replace: true });
+            if (isMounted && !restoring) navigate(fallback, { replace: true });
           }, 4000);
         }
-      } catch (err) {
-        console.error('Unexpected auth callback error:', err);
-        if (isMounted) navigate('/login', { replace: true });
+      } catch {
+        if (isMounted) navigate(fallback, { replace: true });
       }
     };
 
@@ -63,7 +62,7 @@ export function AuthCallback() {
       window.clearTimeout(timeout);
       authSubscription?.unsubscribe();
     };
-  }, [navigate, recovery, rehydrate]);
+  }, [navigate, flow, rehydrate]);
 
   return (
     <div className="staff-auth bg-staff-canvas flex flex-col items-center justify-center gap-3 select-none" role="status">

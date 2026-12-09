@@ -12,19 +12,20 @@ import { MemberPlans } from '../design-system/members/MemberPlans';
 import { OwnerFeesPage } from '../features/owner/pages/OwnerFeesPage';
 import { OwnerMembersPage } from '../features/owner/pages/OwnerMembersPage';
 import { OwnerTrainersPage } from '../features/owner/pages/OwnerTrainersPage';
+import { TRAINER_QUERY_KEYS } from '../features/owner/hooks/useOwnerTrainers';
 import { authReturnPath } from '../lib/authReturn';
 
 const fixture = vi.hoisted(() => ({
   user: { id: 'fixture-owner' } as { id: string } | null,
-  login: vi.fn(), overview: vi.fn(), ledger: vi.fn(), member: vi.fn(), members: vi.fn(), roster: vi.fn(),
+  login: vi.fn(), overview: vi.fn(), ledger: vi.fn(), recordFee: vi.fn(), member: vi.fn(), members: vi.fn(), roster: vi.fn(), trainer: vi.fn(),
   plans: vi.fn(), savePlan: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: fixture.user, loading: false, rehydrate: async () => true }) }));
 vi.mock('../lib/supabase', () => ({ supabase: { auth: { signInWithPassword: fixture.login } } }));
-vi.mock('../api/memberFeesApi', () => ({ memberFeesApi: { overview: fixture.overview, ledger: fixture.ledger } }));
+vi.mock('../api/memberFeesApi', () => ({ memberFeesApi: { overview: fixture.overview, ledger: fixture.ledger, record: fixture.recordFee } }));
 vi.mock('../api/organizationApi', () => ({ organizationApi: { getMemberDetail: fixture.member, getCurrentMembers: fixture.members } }));
-vi.mock('../api/trainerApi', () => ({ trainerApi: { getTrainers: fixture.roster } }));
+vi.mock('../api/trainerApi', () => ({ trainerApi: { getTrainers: fixture.roster, getTrainerDetail: fixture.trainer } }));
 vi.mock('../api/memberPlansApi', () => ({ memberPlansApi: { list: fixture.plans, save: fixture.savePlan } }));
 
 const memberId = 'c93701ef-6650-4013-99bc-abc9e6b4eb91';
@@ -73,12 +74,14 @@ beforeEach(() => {
   fixture.ledger.mockReset().mockResolvedValue({ data: {
     outstandingMinor: 0, paidMinor: 0, dueCount: 0, historyCount: 0, dues: [], history: [],
   } });
+  fixture.recordFee.mockReset();
   fixture.member.mockReset().mockResolvedValue({ data: { name: 'Synthetic enrolled member', role: 'Member' } });
   fixture.members.mockReset().mockImplementation(async ({ role }: { role: string }) => {
     const people = role === 'all' ? [{ id: 'owner', name: 'Synthetic owner', email: '', role: 'Organization Owner', status: 'active', joinedAt: '2026-12-01' }] : [];
     return { data: people, pagination: { total: people.length, page: 1, limit: 10, totalPages: 1 } };
   });
   fixture.roster.mockReset();
+  fixture.trainer.mockReset();
   fixture.plans.mockReset();
   fixture.savePlan.mockReset();
   container = document.createElement('div');
@@ -172,6 +175,54 @@ describe('authorized Fees navigation', () => {
     await act(async () => user.click(screen.getByRole('button', { name: 'Retry' })));
     await act(async () => { await screen.findByRole('heading', { name: 'Synthetic enrolled member' }); });
   });
+
+  it('preserves an open payment draft and retries it with the same request key', async () => {
+    const due = { id: 'synthetic-due', label: 'Monthly fee', dueOn: '2026-12-01', amountMinor: 100000,
+      paidMinor: 0, openMinor: 100000, voided: false };
+    const ledger = { outstandingMinor: 100000, paidMinor: 0, dueCount: 21, historyCount: 21, dues: [due], history: [] };
+    fixture.ledger.mockResolvedValue({ data: ledger });
+    fixture.recordFee.mockRejectedValueOnce(new Error('Connection dropped. Try again.')).mockImplementationOnce(async () => {
+      fixture.ledger.mockResolvedValue({ data: { ...ledger, outstandingMinor: 70000, paidMinor: 30000,
+        historyCount: 22, dues: [{ ...due, paidMinor: 30000, openMinor: 70000 }] } });
+      return { data: { id: 'payment' } };
+    });
+
+    const previousScroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    try {
+      const user = userEvent.setup();
+      await renderRoutes([feesLink]);
+      await act(async () => user.click(await screen.findByRole('button', { name: 'Record payment' })));
+      const form = screen.getByRole('form', { name: 'Record payment' });
+      const amount = screen.getByLabelText('Amount in rupees') as HTMLInputElement;
+      await act(async () => { await user.clear(amount); await user.type(amount, '300'); });
+
+      for (const label of ['Dues pages', 'Fee history pages']) {
+        const next = getByRole(screen.getByRole('navigation', { name: label }), 'button', { name: 'Next' }) as HTMLButtonElement;
+        expect(next.disabled).toBe(true);
+        await act(async () => user.click(next));
+      }
+      expect(amount.value).toBe('300');
+      expect(fixture.ledger).toHaveBeenLastCalledWith(memberId, 1, 1);
+
+      const submit = getByRole(form, 'button', { name: 'Record payment' });
+      await act(async () => user.click(submit));
+      await act(async () => { await screen.findByText('Connection dropped. Try again.'); });
+      await act(async () => user.click(submit));
+      await act(async () => { await screen.findByText('₹700.00 outstanding', { exact: false }); });
+      expect(fixture.recordFee).toHaveBeenCalledTimes(2);
+      const [, action, key] = fixture.recordFee.mock.calls[0];
+      expect(action).toMatchObject({ kind: 'payment', dueId: due.id, amountMinor: 30000, method: 'cash' });
+      expect(key).toEqual(expect.any(String));
+      expect(fixture.recordFee).toHaveBeenLastCalledWith(memberId, action, key);
+      expect(screen.queryByRole('form', { name: 'Record payment' })).toBeNull();
+      const historyNext = getByRole(screen.getByRole('navigation', { name: 'Fee history pages' }), 'button', { name: 'Next' }) as HTMLButtonElement;
+      expect(historyNext.disabled).toBe(false);
+    } finally {
+      if (previousScroll) Object.defineProperty(Element.prototype, 'scrollIntoView', previousScroll);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
 });
 
 describe('directory and trainer roster', () => {
@@ -184,6 +235,48 @@ describe('directory and trainer roster', () => {
     await act(async () => user.selectOptions(screen.getByRole('combobox', { name: 'Filter by role' }), 'all'));
     await act(async () => { await screen.findByText('1 person'); });
     expect(fixture.members).toHaveBeenCalledWith(expect.objectContaining({ role: 'all' }));
+  });
+
+  it('keeps directory counts and pagination in the selected scope and resets to enrolled members', async () => {
+    const enrolled = Array.from({ length: 11 }, (_, index) => ({
+      id: `member-${index}`, name: `Enrolled member ${index + 1}`, role: 'Member', status: 'active',
+    }));
+    const staff = { id: 'trainer', name: 'Synthetic trainer', role: 'Trainer', status: 'active' };
+    fixture.members.mockImplementation(async ({ page, limit, role, search, status }) => {
+      const people = role === 'all' ? [...enrolled, staff] : enrolled;
+      const matches = people.filter(person => (status === 'all' || person.status === status)
+        && person.name.toLowerCase().includes(search.toLowerCase()));
+      return {
+        data: matches.slice((page - 1) * limit, page * limit),
+        pagination: { total: matches.length, page, limit, totalPages: Math.ceil(matches.length / limit) },
+      };
+    });
+
+    const user = userEvent.setup();
+    await renderRoutes(['/owner/members']);
+    await act(async () => { await screen.findByText('11 members'); });
+    const pages = screen.getByRole('navigation', { name: 'Member directory pages' });
+    await act(async () => user.click(getByRole(pages, 'button', { name: 'Next page' })));
+    await act(async () => { await screen.findByRole('button', { name: /Enrolled member 11/ }); });
+    expect(screen.getByText('Page 2 of 2')).toBeDefined();
+    expect(fixture.members).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 10, role: 'Member' }));
+
+    const role = screen.getByRole('combobox', { name: 'Filter by role' }) as HTMLSelectElement;
+    await act(async () => user.selectOptions(role, 'all'));
+    await act(async () => { await screen.findByText('12 people'); });
+    expect(screen.getByText('Page 1 of 2')).toBeDefined();
+    expect(fixture.members).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, role: 'all' }));
+
+    await act(async () => user.click(screen.getByRole('button', { name: 'Inactive' })));
+    expect(screen.getByRole('button', { name: 'Inactive' }).getAttribute('aria-pressed')).toBe('true');
+    const search = screen.getByRole('textbox', { name: 'Search by name, email or phone' }) as HTMLInputElement;
+    await act(async () => user.type(search, 'missing sample'));
+    await act(async () => user.click(await screen.findByRole('button', { name: 'Clear Filters' })));
+    expect(role.value).toBe('Member');
+    expect(search.value).toBe('');
+    expect(screen.getByRole('button', { name: 'All Status' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('11 members')).toBeDefined();
+    expect(screen.getByText('Page 1 of 2')).toBeDefined();
   });
 
   it('distinguishes failed loads, no matches, and stale trainer data', async () => {
@@ -203,6 +296,7 @@ describe('directory and trainer roster', () => {
     await act(async () => user.type(screen.getByRole('searchbox'), 'nomatch'));
     expect(screen.getByText('No trainers match your search')).toBeDefined();
     expect(screen.getByText('2 members are currently unassigned')).toBeDefined();
+    expect(screen.getByText('Clear your search to choose an active trainer.')).toBeDefined();
     await act(async () => user.clear(screen.getByRole('searchbox')));
     fixture.roster.mockRejectedValue(new Error('offline'));
     await act(async () => user.click(getByRole(container, 'button', { name: 'Refresh Roster' })));
@@ -212,9 +306,50 @@ describe('directory and trainer roster', () => {
     });
     expect(screen.getByRole('heading', { name: 'Trainer Fixture' })).toBeDefined();
   });
+
+  it('shows unassigned members when the gym has no trainers', async () => {
+    fixture.roster.mockResolvedValue({ data: [], summary: {
+      activeTrainers: 0, registeredTrainers: 0, assignedMembers: 0, unassignedMembers: 2,
+    } });
+    await renderRoutes(['/owner/trainers']);
+    await act(async () => { await screen.findByText('No trainers registered in this organization'); });
+    expect(screen.getByText('2 members are currently unassigned')).toBeDefined();
+    expect(screen.getByText('Add or reactivate a trainer to assign members.')).toBeDefined();
+  });
+
+  it('discards open trainer details on roster denial and reads new assignments after access returns', async () => {
+    const trainer = { id: 'staff-row', userId: 'trainer', name: 'Trainer Fixture', email: '', role: 'Trainer',
+      status: 'active', assignedMemberCount: 1, joinedAt: '2026-12-01' };
+    const roster = { data: [trainer], summary: { activeTrainers: 1, registeredTrainers: 1, assignedMembers: 1, unassignedMembers: 0 } };
+    fixture.roster.mockResolvedValue(roster);
+    fixture.trainer.mockResolvedValue({ ...trainer, assignedMembers: [{ assignmentId: 'old-assignment',
+      name: 'Previously assigned fixture', email: '', assignedAt: '2026-12-01', status: 'active' }] });
+
+    const user = userEvent.setup();
+    await renderRoutes(['/owner/trainers']);
+    await act(async () => user.click(await screen.findByRole('button', { name: 'View Clients' })));
+    await act(async () => { await screen.findByText('Previously assigned fixture'); });
+
+    fixture.roster.mockRejectedValue(Object.assign(new Error('Denied'), { status: 403 }));
+    await act(async () => { await client.invalidateQueries({ queryKey: TRAINER_QUERY_KEYS.list() }); });
+    await act(async () => { await screen.findByText('Your access to this roster is unavailable.'); });
+    expect(screen.queryByText('Previously assigned fixture')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(client.getQueryData(TRAINER_QUERY_KEYS.detail(trainer.userId))).toBeUndefined();
+
+    fixture.roster.mockResolvedValue(roster);
+    fixture.trainer.mockResolvedValue({ ...trainer, assignedMemberCount: 0, assignedMembers: [] });
+    await act(async () => user.click(screen.getByRole('button', { name: 'Retry' })));
+    await act(async () => { await screen.findByRole('heading', { name: trainer.name }); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => user.click(screen.getByRole('button', { name: 'View Clients' })));
+    await act(async () => { await screen.findByRole('heading', { name: 'Assigned Members (0)' }); });
+    expect(fixture.trainer).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Previously assigned fixture')).toBeNull();
+  });
 });
 
-it('preserves an unsaved plan draft during a revision conflict and hides a revoked plan', async () => {
+it('preserves a conflicted plan draft through a failed refresh and removes it on access denial', async () => {
   const oldPlan = { kind: 'workout', revision: 1, title: 'Original plan', instructions: 'Original content', updatedAt: '2026-12-08T00:00:00Z' };
   fixture.plans.mockResolvedValue({ data: [oldPlan] });
   const user = userEvent.setup();
@@ -222,9 +357,17 @@ it('preserves an unsaved plan draft during a revision conflict and hides a revok
   await act(async () => user.click(await screen.findByRole('button', { name: 'Edit workout plan' })));
   const instructions = screen.getByLabelText('Instructions') as HTMLTextAreaElement;
   await act(async () => { await user.clear(instructions); await user.type(instructions, 'Keep my unsaved work'); });
-  fixture.plans.mockResolvedValue({ data: [{ ...oldPlan, revision: 2, title: 'Concurrent plan', instructions: 'Concurrent content' }] });
+  fixture.plans.mockRejectedValueOnce(Object.assign(new Error('Refresh failed'), { status: 503 }));
   fixture.savePlan.mockRejectedValueOnce(Object.assign(new Error('Conflict'), { status: 409 }));
   await act(async () => user.click(screen.getByRole('button', { name: 'Save plan' })));
+  await act(async () => { await screen.findByRole('button', { name: 'Retry' }); });
+  expect(screen.getByLabelText('Instructions')).toBe(instructions);
+  expect(instructions.value).toBe('Keep my unsaved work');
+  expect((screen.getByRole('button', { name: 'Save plan' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText('Original content')).toBeNull();
+
+  fixture.plans.mockResolvedValue({ data: [{ ...oldPlan, revision: 2, title: 'Concurrent plan', instructions: 'Concurrent content' }] });
+  await act(async () => user.click(screen.getByRole('button', { name: 'Retry' })));
   await act(async () => { await screen.findByText(/A newer version has been saved/); });
   expect(instructions.value).toBe('Keep my unsaved work');
   expect((screen.getByRole('button', { name: 'Save plan' }) as HTMLButtonElement).disabled).toBe(true);

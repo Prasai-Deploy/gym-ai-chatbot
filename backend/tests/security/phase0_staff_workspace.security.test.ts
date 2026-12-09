@@ -107,9 +107,10 @@ beforeEach(() => {
     };
     const builder = {
       select: () => builder,
-      insert: (values: Row[]) => {
+      insert: (values: Row | Row[]) => {
         storageWrites(table, values);
-        records = values.map(value => ({ ...value, id: 'new-record' }));
+        records = (Array.isArray(values) ? values : [values]).map(value => ({ ...value, id: 'new-record' }));
+        if (table === 'organization_notification_reads') rows[table].push(...records);
         return builder;
       },
       update: (values: Row) => {
@@ -123,6 +124,17 @@ beforeEach(() => {
       },
       neq: (column: string, value: string) => {
         records = records.filter(row => row[column] !== value);
+        return builder;
+      },
+      not: (column: string, operator: string, pattern: string) => {
+        if (operator !== 'ilike' || !pattern.endsWith('%')) throw new Error('Unsupported test filter');
+        records = records.filter(row => !String(row[column]).toLowerCase().startsWith(pattern.slice(0, -1).toLowerCase()));
+        return builder;
+      },
+      or: (expression: string) => {
+        const recipient = /^recipient_user_id\.is\.null,recipient_user_id\.eq\.(.+)$/.exec(expression)?.[1];
+        if (!recipient) throw new Error('Unsupported test recipient filter');
+        records = records.filter(row => row.recipient_user_id === null || row.recipient_user_id === recipient);
         return builder;
       },
       in: (column: string, values: string[]) => {
@@ -244,6 +256,45 @@ describe('Phase 0 staff workspace', () => {
     expect((await send(method, path, 'trainer')).status).toBe(403);
     expect(db.from.mock.calls.map(([table]) => table)).toEqual(['organization_members', 'organizations']);
     expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('scopes notification visibility and read state separately for two authorized owners', async () => {
+    const shared = '2a60cb08-c2a8-4ec6-aab2-b95c46e5bc08';
+    const personal = '3ffb0447-3455-407d-aa07-9d7ffe5e53dc';
+    const retired = '4f6237a1-ed46-4fdc-9a03-1efb3bd5e963';
+    const foreign = '4afb63d7-8eca-4bf7-ab70-6cc6ca26d31a';
+    const path = '/organizations/current/notifications';
+    rows.organization_notification_reads = [];
+    rows.organization_notifications = [
+      { id: shared, organization_id: 'north', recipient_user_id: null, type: 'attendance_unclosed' },
+      { id: personal, organization_id: 'north', recipient_user_id: 'owner', type: 'staff_pending_invitations' },
+      { id: retired, organization_id: 'north', recipient_user_id: null, type: 'billing_legacy' },
+      { id: foreign, organization_id: 'south', recipient_user_id: null, type: 'attendance_unclosed' },
+    ].map(row => ({ ...row, is_read: false, read_at: null }));
+    try {
+      expect(await send('GET', path, 'owner')).toMatchObject({ status: 200, body: { data: {
+        total: 2, unreadCount: 2, notifications: [{ id: shared, is_read: false }, { id: personal, is_read: false }],
+      } } });
+      expect((await send('PATCH', `${path}/${personal}/read`, 'invited-owner')).status).toBe(404);
+      expect((await send('PATCH', `${path}/${foreign}/read`, 'owner')).status).toBe(404);
+      expect(storageWrites).not.toHaveBeenCalled();
+
+      expect(await send('PATCH', `${path}/${shared}/read`, 'owner')).toMatchObject({ status: 200, body: { data: {
+        notification: { id: shared, is_read: true },
+      } } });
+      expect(await send('GET', path + '?unread_only=true', 'owner')).toMatchObject({ status: 200, body: { data: {
+        total: 1, unreadCount: 1, notifications: [{ id: personal, is_read: false }],
+      } } });
+      expect(await send('GET', path, 'invited-owner')).toMatchObject({ status: 200, body: { data: {
+        total: 1, unreadCount: 1, notifications: [{ id: shared, is_read: false }],
+      } } });
+      expect(rows.organization_notification_reads).toEqual([
+        expect.objectContaining({ organization_id: 'north', notification_id: shared, user_id: 'owner' }),
+      ]);
+    } finally {
+      delete rows.organization_notifications;
+      delete rows.organization_notification_reads;
+    }
   });
 
   it('keeps owner member management, trainer details and attendance reads available', async () => {
@@ -430,6 +481,19 @@ describe('Phase 0 staff workspace', () => {
     expect(storageWrites).toHaveBeenCalledWith('attendance_logs', [expect.objectContaining({
       organization_id: 'north', user_id: 'member',
     })]);
+  });
+
+  it.each([
+    { memberId: 'c93701ef-6650-4013-99bc-abc9e6b4eb91' },
+    { memberUserId: 'new-member' },
+  ])('routes trainer assignment with %j through the same tenant-scoped transaction', async identifier => {
+    const trainerUserId = 'trainer';
+    db.rpc.mockResolvedValueOnce({ data: { id: 'assignment', organization_id: 'north', status: 'active' }, error: null });
+    expect(await send('POST', '/trainers/assignments', 'owner', { trainerUserId, ...identifier })).toMatchObject({ status: 201 });
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('assign_gym_member_trainer', {
+      p_org: 'north', p_trainer: trainerUserId, p_member: identifier.memberId ?? null, p_user: identifier.memberUserId ?? null,
+    });
+    expect(storageWrites).not.toHaveBeenCalled();
   });
 
   it('checks out only an active visit in the verified tenant and detects a concurrent checkout', async () => {
