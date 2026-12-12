@@ -9,9 +9,10 @@ Open the local preview and sign in as `staff@example.test` using `local-test-pas
 3. **Attendance** lets the owner search for a member and record check-in and check-out. Ankita has a seeded visit. Use another member for a fresh check-in.
 4. **Trainers** shows active assignments. Assign or unassign a member and open the trainer roster to see the change.
 5. **Fees** lets the owner record a fee due, record an offline payment, and correct it. Karan Patel has a seeded fee due. Use **Analytics** to export the gym's records as CSV.
-6. **Staff** shows active access and pending invitations. Create a trainer invitation for `trainer.invite@example.test`, copy the link, and open it in a separate browser profile or private window. Sign in there with `local-test-password` and accept the invitation. Assign a member from the owner workspace, then refresh the trainer workspace to show the assigned roster. Revoke the trainer from **Staff** to end access and active assignments for this gym.
+6. Open a member’s profile and find **Member access**. Save a demo email on the record, generate a code, and copy the member ID and code.
+7. In a separate browser profile, open [Activate membership](http://127.0.0.1:5290/member/activate). Sign in as a verified fictional account with the email saved on the record, enter the ID and code, and open **Membership**, **Fees**, **Attendance**, and **Plans**. Return to the owner profile and revoke access. The member’s next request for that gym is denied.
 
-For a shorter demonstration, sign in as `trainer.asha@example.test` with the same local password to show an existing trainer's assigned-member view. Invite links are copied and shared by the owner. Acceptance requires a verified staff account matching the invitation email. The demo already has a verified trainer account for that step.
+The isolated demo also supports an automated walkthrough with `node backend/scripts/owner-demo-data.mjs --verify` and its local Auth and REST keys. The rehearsal creates fictional records and prints the activated demo member email. Use the local demo password for that account.
 
 Example CSV to save as `demo-members.csv` and upload during the walkthrough.
 
@@ -29,15 +30,16 @@ From the repository root, run the command below while Docker Desktop and the loc
 pwsh -NoProfile -File backend/scripts/reset-owner-demo.ps1 -ConfirmReset
 ```
 
-The preview uses the local database `striva_owner_demo_20261208` and a separate signing key. Its gateway is bound to loopback on port 5290. The reset checks both the database marker and the stored archive before replacing the database. Keep the named local database container and its seeded archive for this reset.
+The preview uses the local database `striva_owner_demo_20261208` and a separate signing key. Its gateway is bound to loopback on port 5290. The reset checks both the database marker and the stored archive before replacing the database, then applies the member portal migration if needed. Keep the named local database container and its seeded archive for this reset.
 
-## Staff access API
+## Gym and member API
 
 | Endpoint | Access and result |
 | --- | --- |
-| `GET /api/v1/organizations/current/staff/access` | An active owner reads staff and unexpired pending trainer invitations for the verified gym. The response omits invitation secrets. |
-| `POST /api/v1/organizations/current/staff/invitations` | An active owner supplies `email`. A successful response returns the one-time token, invitation ID, and expiration. |
-| `POST /api/v1/organizations/invitations/accept-trainer` | A signed-in account supplies `token`. The server checks that the verified email matches and returns `organizationId` on success. Acceptance activates the trainer's gym membership. |
-| `POST /api/v1/organizations/current/staff/:userId/revoke-access` | An active owner revokes a trainer in the verified gym and receives `endedAssignments`. The trainer's login and other gym memberships are preserved. |
+| `GET /api/v1/organizations/current/staff/access` | An active owner reads the staff directory for the verified gym. |
+| `POST /api/v1/organizations/current/staff/:userId/revoke-access` | An active owner deactivates a trainer in the verified gym and receives `endedAssignments`. |
+| `POST /api/v1/organizations/current/members/:memberId/portal-access` | An active owner issues a short-lived code for the gym member. |
+| `POST /api/v1/member/activate` | A verified member exchanges their gym member ID and code for access. |
+| `GET /api/v1/member/gyms` | A member reads their activated gym choices. |
 
-The database stores an invitation digest, validates the owner or recipient within each operation, and records an audit entry for each successful change. Invitations expire after seven days. The local demo exercises these endpoints with real Supabase Auth, the STRIVA Express API and the compiled frontend.
+The database stores a digest of each activation code and records audit entries for issuance, activation, and revocation. Codes expire after seven days. The local demo uses real Supabase Auth, the STRIVA Express API, and the compiled frontend.

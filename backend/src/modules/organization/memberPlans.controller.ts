@@ -6,7 +6,7 @@ import { tenantMiddleware } from '@middleware/tenant.middleware';
 import { MemberPlansService } from './memberPlans.service';
 
 const plans = new MemberPlansService(supabaseAdmin);
-const planStaff = requireRoles(['Organization Owner', 'Trainer']);
+const planOwner = requireRoles(['Organization Owner']);
 const path = '/current/members/:memberId/plans';
 
 function planContext(req: Request) {
@@ -34,6 +34,6 @@ async function save(req: Request, res: Response, next: NextFunction) {
 }
 
 export function registerMemberPlans(router: Router) {
-  router.get(path, tenantMiddleware, planStaff, list);
-  router.put(path + '/:kind', tenantMiddleware, planStaff, save);
+  router.get(path, tenantMiddleware, planOwner, list);
+  router.put(path + '/:kind', tenantMiddleware, planOwner, save);
 }

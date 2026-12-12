@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
-import { getRole, requireRoles, STAFF_WORKSPACE_ROLES } from '@middleware/rbac.middleware';
+import { getRole, requireRoles, OWNER_WORKSPACE_ROLES } from '@middleware/rbac.middleware';
 import { resolveTenant } from '@middleware/tenant.middleware';
 import { env } from '@config/env';
 import { supabaseAdmin } from '@database/supabase';
@@ -24,7 +24,7 @@ identityRouter.post('/gym-setup', requireAuth, async (req, res, next) => {
 });
 
 identityRouter.get('/workspace', requireAuth, resolveTenant({ allowPlatformScope: true, preferTenant: true, includeGymChoices: true }),
-  requireRoles(STAFF_WORKSPACE_ROLES), (req, res) => {
+  requireRoles(OWNER_WORKSPACE_ROLES), (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     res.json({ success: true, data: {
       userId: req.user.id,

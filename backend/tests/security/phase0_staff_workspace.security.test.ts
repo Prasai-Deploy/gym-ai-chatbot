@@ -188,7 +188,6 @@ describe('Phase 0 staff workspace', () => {
   it.each([
     ['owner', 'Organization Owner', 'north'],
     ['invited-owner', 'Organization Owner', 'north'],
-    ['trainer', 'Trainer', 'north'],
     ['platform', 'Platform Super Admin', null],
   ])('resolves %s to a verified workspace', async (userId, role, organizationId) => {
     expect(await send('GET', '/identity/workspace', userId)).toMatchObject({
@@ -197,7 +196,7 @@ describe('Phase 0 staff workspace', () => {
     });
   });
 
-  it.each(['suspended', 'inactive', 'member', 'manager', 'desk', 'spoofed'])('denies workspace and staff APIs to %s', async actor => {
+  it.each(['trainer', 'suspended', 'inactive', 'member', 'manager', 'desk', 'spoofed'])('denies workspace and staff APIs to %s', async actor => {
     expect((await send('GET', '/identity/workspace', actor)).status).toBe(403);
     expect((await send('GET', '/trainers/' + actor, actor)).status).toBe(403);
   });
@@ -211,25 +210,22 @@ describe('Phase 0 staff workspace', () => {
     });
   });
 
-  it('returns gym names and roles only for the caller’s verified choices and changes role with the gym', async () => {
+  it('lists only gyms the caller owns', async () => {
     const gyms = [
       { id: 'mixed-owner', name: 'East Gym', role: 'Organization Owner' },
-      { id: 'mixed-trainer', name: 'West Gym', role: 'Trainer' },
     ];
     expect(await send('GET', '/identity/workspace', 'mixed')).toMatchObject({
       status: 200, body: { data: { role: 'Organization Owner', organizationId: 'mixed-owner', gyms } },
     });
-    expect(await send('GET', '/identity/workspace?organization_id=mixed-trainer', 'mixed')).toMatchObject({
-      status: 200, body: { data: { role: 'Trainer', organizationId: 'mixed-trainer', gyms } },
-    });
+    expect((await send('GET', '/identity/workspace?organization_id=mixed-trainer', 'mixed')).status).toBe(403);
     expect((await send('GET', '/identity/workspace?organization_id=mixed-suspended', 'mixed')).status).toBe(403);
     expect((await send('GET', '/identity/workspace?organization_id=south', 'mixed')).status).toBe(403);
     expect((await send('GET', '/organizations/current/members?organization_id=mixed-trainer', 'mixed')).status).toBe(403);
     expect((await send('GET', '/organizations/current/members?organization_id=mixed-owner', 'mixed')).status).toBe(200);
   });
 
-  it('returns only active assignments to members of the same gym for the signed-in trainer', async () => {
-    const response = await send('GET', '/trainers/trainer', 'trainer');
+  it('returns only active assignments to members of the verified owner gym', async () => {
+    const response = await send('GET', '/trainers/trainer', 'owner');
     expect(response).toMatchObject({
       status: 200, body: { data: { organizationId: 'north', assignedMemberCount: 1,
         assignedMembers: [{ memberUserId: 'member', name: 'Assigned Member' }] } },
@@ -346,16 +342,16 @@ describe('Phase 0 staff workspace', () => {
     expect(db.rpc).toHaveBeenCalledWith('read_gym_member_fees', expect.objectContaining({ p_org: 'north', p_member: member }));
   });
 
-  it('passes the verified trainer identity to plan storage and respects assignment revocation', async () => {
+  it('denies trainer plan reads and writes before storage and passes the verified owner to plan storage', async () => {
     const member = 'c93701ef-6650-4013-99bc-abc9e6b4eb91';
     const plans = `/organizations/current/members/${member}/plans`;
     db.rpc.mockResolvedValueOnce({ data: [{ kind: 'diet', revision: 2,
       title: 'Diet fixture', instructions: 'Synthetic text', updatedAt: '2026-12-08T12:00:00Z' }], error: null });
-    expect((await send('GET', plans, 'trainer')).status).toBe(200);
-    expect(db.rpc).toHaveBeenCalledWith('read_gym_member_plans', { p_org: 'north', p_actor: 'trainer', p_member: member });
-    db.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0002' } });
-    expect((await send('PUT', plans + '/diet', 'trainer', { title: 'Draft', instructions: 'Synthetic text', expectedRevision: 2 })).status).toBe(404);
-    expect(db.rpc).toHaveBeenCalledWith('save_gym_member_plan', expect.objectContaining({ p_org: 'north', p_actor: 'trainer', p_member: member }));
+    expect((await send('GET', plans, 'trainer')).status).toBe(403);
+    expect((await send('PUT', plans + '/diet', 'trainer', { title: 'Draft', instructions: 'Synthetic text', expectedRevision: 2 })).status).toBe(403);
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect((await send('GET', plans, 'owner')).status).toBe(200);
+    expect(db.rpc).toHaveBeenCalledWith('read_gym_member_plans', { p_org: 'north', p_actor: 'owner', p_member: member });
   });
 
   it('uses the verified gym calendar for overview, attendance and the daily trend', async () => {

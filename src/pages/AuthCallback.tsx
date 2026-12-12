@@ -3,6 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 
+const destinations: Record<string, { success: string; fallback: string }> = {
+  'owner-setup': { success: '/gym-setup', fallback: '/login?returnTo=%2Fgym-setup' },
+  recovery: { success: '/login?recovery=1', fallback: '/login' },
+  'member-setup': { success: '/member/activate', fallback: '/member/login?returnTo=%2Fmember%2Factivate' },
+  'member-recovery': { success: '/member/login?recovery=1', fallback: '/member/login' },
+};
+
 export function AuthCallback() {
   const navigate = useNavigate();
   const { search } = useLocation();
@@ -10,7 +17,8 @@ export function AuthCallback() {
   const { rehydrate } = useAuth();
 
   useEffect(() => {
-    if (flow !== 'recovery' && flow !== 'owner-setup') {
+    const destination = flow && Object.hasOwn(destinations, flow) ? destinations[flow] : undefined;
+    if (!destination) {
       navigate('/login', { replace: true });
       return;
     }
@@ -19,7 +27,7 @@ export function AuthCallback() {
     let authSubscription: { unsubscribe(): void } | undefined;
     let timeout: number | undefined;
     let restoring = false;
-    const fallback = flow === 'owner-setup' ? '/login?returnTo=%2Fgym-setup' : '/login';
+    const { fallback, success } = destination;
 
     const restore = async () => {
       if (!isMounted || restoring) return;
@@ -27,7 +35,7 @@ export function AuthCallback() {
       window.clearTimeout(timeout);
       authSubscription?.unsubscribe();
       const user = await rehydrate();
-      if (isMounted) navigate(user ? (flow === 'owner-setup' ? '/gym-setup' : '/login?recovery=1') : fallback, { replace: true });
+      if (isMounted) navigate(user ? success : fallback, { replace: true });
     };
 
     const handleCallback = async () => {

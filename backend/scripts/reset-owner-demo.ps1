@@ -30,5 +30,10 @@ if ($restored -ne "$demoDatabase|2|4") {
   throw 'The demo archive did not restore the expected two gyms and four staff accounts.'
 }
 
+$portalPresent = docker exec $container psql -X -U supabase_admin -d $demoDatabase -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.gym_member_portal_links') IS NOT NULL"
+if ($portalPresent -eq 'f') {
+  $portalMigration = Join-Path $PSScriptRoot '../supabase/migrations/20261211092719_gym_member_portal.sql'
+  Get-Content -LiteralPath $portalMigration -Raw | docker exec -i $container psql -X -U supabase_admin -d $demoDatabase -v ON_ERROR_STOP=1
+}
 docker restart striva-owner-demo-auth striva-owner-demo-rest | Out-Null
 Write-Host 'The STRIVA owner demo is back at its seeded baseline. Sign in again before the next walkthrough.'

@@ -12,11 +12,9 @@ export type UserRole =
   | 'Demo User';
 
 export const OWNER_WORKSPACE_ROLES = ['Platform Super Admin', 'Organization Owner'] as const;
-export const STAFF_WORKSPACE_ROLES = [...OWNER_WORKSPACE_ROLES, 'Trainer'] as const;
 
-export function workspaceMembershipRole(role?: string): 'Organization Owner' | 'Trainer' | undefined {
+export function workspaceMembershipRole(role?: string): 'Organization Owner' | undefined {
   const normalized = role?.trim().toLowerCase();
-  if (normalized === 'trainer') return 'Trainer';
   if (normalized === 'organization owner' || normalized === 'gym owner' || normalized === 'owner') return 'Organization Owner';
 }
 

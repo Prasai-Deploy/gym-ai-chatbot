@@ -88,11 +88,14 @@ async function verify() {
   const [gym] = await send('/rest/v1/organizations?select=id&slug=eq.' + ownerSlug);
   const [control] = await send('/rest/v1/organizations?select=id&slug=eq.' + controlSlug);
   assert.ok(gym?.id && control?.id, 'Both seeded gyms must exist.');
-  const [ownerToken, trainerToken, candidateToken] = await Promise.all([
-    login(ownerEmail), login('trainer.dev@example.test'), login(candidate),
+  const fixture = randomUUID().slice(0, 8);
+  const fixtureEmail = 'member.' + fixture + '@example.test';
+  await account(fixtureEmail, 'Portal test member');
+  const [ownerToken, trainerToken, memberToken] = await Promise.all([
+    login(ownerEmail), login('trainer.dev@example.test'), login(fixtureEmail),
   ]);
   const owner = (path, options) => app(path, ownerToken, gym.id, options);
-  const candidateAtGym = (path, options) => app(path, candidateToken, gym.id, options);
+  const memberApi = (path, options) => app('member/' + path, memberToken, null, options);
   async function write(path, body, method = 'POST') {
     return (await owner(path, { method, expected: method === 'POST' ? 201 : 200, body })).data;
   }
@@ -104,15 +107,15 @@ async function verify() {
   assert.equal(baseline.invitations.length, 0);
   assert.equal((await owner(workspace)).data.gyms.length, 2);
   await owner(staff + '/' + ownerId + '/revoke-access', { method: 'POST', expected: 403 });
-  await candidateAtGym(workspace, { expected: 403 });
+  await app(workspace, memberToken, gym.id, { expected: 403 });
 
-  const member = await write(members, { name: 'Demo Walkthrough', email: 'walkthrough@example.test' });
+  const member = await write(members, { name: 'Demo Walkthrough ' + fixture, email: fixtureEmail });
   const memberPath = members + '/' + member.id;
-  const edited = await write(memberPath, { name: 'Demo Walkthrough Edited', renewalDate: renewal }, 'PATCH');
-  assert.equal(edited.name, 'Demo Walkthrough Edited');
+  const edited = await write(memberPath, { name: 'Demo Walkthrough Edited ' + fixture, renewalDate: renewal }, 'PATCH');
+  assert.equal(edited.name, 'Demo Walkthrough Edited ' + fixture);
   assert.equal(edited.renewalDate, renewal);
   await owner(memberPath);
-  const csv = 'name,email,status\r\nDemo CSV Member,csv-member@example.test,active\r\n';
+  const csv = 'name,email,status\r\nDemo CSV Member ' + fixture + ',csv-' + fixture + '@example.test,active\r\n';
   const csvResult = path => owner(members + '/import/' + path, { method: 'POST', csv: true, body: csv });
   assert.equal((await csvResult('preview')).data.rows[0].status, 'ready');
   assert.equal((await csvResult('confirm')).data.rows[0].status, 'created');
@@ -143,45 +146,67 @@ async function verify() {
     const saved = await write(memberPath + '/plans/' + kind, { title: 'Demo ' + kind, instructions: 'Staff instructions', expectedRevision: 0 }, 'PUT');
     assert.equal(saved.revision, 1);
   }
-  await app(memberPath + '/plans', trainerToken, gym.id, { expected: 404 });
-
-  const invitePath = staff + '/invitations';
-  const acceptPath = 'organizations/invitations/accept-trainer';
-  const invite = await write(invitePath, { email: candidate });
-  const pending = (await owner(staff + '/access')).data.invitations;
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].email, candidate);
-  assert.equal(Object.hasOwn(pending[0], 'token'), false);
-  await owner(invitePath, { method: 'POST', expected: 409, body: { email: candidate } });
-  await app(acceptPath, trainerToken, null, { method: 'POST', expected: 403, body: { token: invite.token } });
-  const accepted = (await candidateAtGym(acceptPath, { method: 'POST', body: { token: invite.token } })).data;
-  assert.equal(accepted.organizationId, gym.id);
-  await candidateAtGym(acceptPath, { method: 'POST', expected: 400, body: { token: invite.token } });
-  const trainer = (await candidateAtGym(workspace)).data;
-  assert.equal(trainer.role, 'Trainer');
-  await candidateAtGym(staff + '/access', { expected: 403 });
-  await app(workspace, candidateToken, control.id, { expected: 403 });
-  const trainerPath = 'trainers/' + trainer.userId;
-  assert.equal((await candidateAtGym(trainerPath)).data.assignedMembers.length, 0);
-  const assign = () => write('trainers/assignments', { trainerUserId: trainer.userId, memberId: member.id });
-  const assignment = await assign();
-  assert.equal((await candidateAtGym(trainerPath)).data.assignedMembers[0].memberId, member.id);
-  assert.equal((await candidateAtGym(memberPath + '/plans')).data.length, 2);
-  await owner('trainers/assignments/' + assignment.id, { method: 'DELETE' });
-  assert.equal((await candidateAtGym(trainerPath)).data.assignedMembers.length, 0);
-  await candidateAtGym(memberPath + '/plans', { expected: 404 });
-  await assign();
-
-  const revoked = (await owner(staff + '/' + trainer.userId + '/revoke-access', { method: 'POST' })).data;
-  assert.equal(revoked.endedAssignments, 1);
-  await candidateAtGym(workspace, { expected: 403 });
-  await candidateAtGym(memberPath + '/plans', { expected: 403 });
-  assert.equal((await owner(trainerPath)).data.assignedMembers.length, 0);
-  const devRevoked = (await owner(staff + '/' + dev.user_id + '/revoke-access', { method: 'POST' })).data;
-  assert.equal(devRevoked.endedAssignments, 1);
+  await app(memberPath + '/plans', trainerToken, gym.id, { expected: 403 });
   await app(workspace, trainerToken, gym.id, { expected: 403 });
-  assert.equal((await app(workspace, trainerToken, control.id)).data.role, 'Trainer');
-  console.log('Owner demo passed: member edit, CSV import/export, check-in/out, fee correction, plans, invite acceptance, assignment, revocation, and gym boundaries.');
+  await owner(staff + '/invitations', { method: 'POST', body: { email: candidate }, expected: 410 });
+  await app('organizations/invitations/accept-trainer', trainerToken, null, { method: 'POST', expected: 410 });
+
+  const trainerPath = 'trainers/' + dev.user_id;
+  await app(trainerPath, trainerToken, gym.id, { expected: 403 });
+  const assignment = await write('trainers/assignments', { trainerUserId: dev.user_id, memberId: member.id });
+  assert.ok((await owner(trainerPath)).data.assignedMembers.some(item => item.memberId === member.id));
+  await owner('trainers/assignments/' + assignment.id, { method: 'DELETE' });
+
+  const accessPath = memberPath + '/portal-access';
+  const activate = (code, expected = 200, memberId = member.id) =>
+    memberApi('activate', { method: 'POST', expected, body: { memberId, code } });
+  const firstCode = (await write(accessPath)).code;
+  await send('/rest/v1/gym_member_portal_codes?member_id=eq.' + member.id, {
+    method: 'PATCH', expected: 204, body: { expires_at: new Date(0).toISOString() },
+  });
+  await activate(firstCode, 403);
+  const replaced = (await write(accessPath)).code;
+  const current = (await write(accessPath)).code;
+  assert.equal(Object.hasOwn((await owner(accessPath)).data, 'code'), false);
+  await activate(replaced, 403);
+  await app('member/activate', trainerToken, null, { method: 'POST', expected: 403, body: { memberId: member.id, code: current } });
+  assert.equal((await memberApi('gyms')).data.length, 0);
+  const simultaneous = await Promise.all([activate(current, [200, 403]), activate(current, [200, 403])]);
+  assert.equal(simultaneous.filter(result => result.success).length, 1);
+  assert.equal(simultaneous.find(result => result.success).data.gymId, gym.id);
+  await activate(current, 403);
+
+  const secondMember = await app(members, ownerToken, control.id, {
+    method: 'POST', expected: 201, body: { name: 'Second gym ' + fixture, email: fixtureEmail },
+  });
+  const secondAccessPath = members + '/' + secondMember.data.id + '/portal-access';
+  await memberApi('gyms/' + control.id + '/summary', { expected: 403 });
+  const secondCode = await app(secondAccessPath, ownerToken, control.id, { method: 'POST', expected: 201 });
+  await activate(secondCode.data.code, 200, secondMember.data.id);
+  assert.equal((await memberApi('gyms')).data.length, 2);
+  assert.equal((await memberApi('gyms/' + control.id + '/summary')).data.memberId, secondMember.data.id);
+
+  const records = 'gyms/' + gym.id + '/';
+  assert.equal((await memberApi(records + 'summary')).data.memberId, member.id);
+  assert.equal((await memberApi(records + 'attendance')).data.visits[0].id, visit.id);
+  assert.equal((await memberApi(records + 'plans')).data.length, 2);
+  const memberLedger = (await memberApi(records + 'fees')).data;
+  assert.equal(memberLedger.outstandingMinor, 100000);
+  assert.ok(memberLedger.history.every(item => !Object.hasOwn(item, 'actorId') && !Object.hasOwn(item, 'reason')));
+  await send('/rest/v1/gym_member_portal_links?select=member_id', { token: memberToken, expected: 403 });
+  const trainerRows = await send('/rest/v1/organization_members?select=id&id=eq.' + member.id, { token: trainerToken });
+  assert.deepEqual(trainerRows, []);
+  await app(memberPath + '/fees', memberToken, gym.id, { expected: 403 });
+  await write(memberPath, { status: 'inactive' }, 'PATCH');
+  assert.equal((await memberApi(records + 'summary')).data.status, 'inactive');
+  await owner(accessPath, { method: 'DELETE' });
+  await memberApi(records + 'summary', { expected: 403 });
+  assert.deepEqual((await memberApi('gyms')).data.map(item => item.id), [control.id]);
+  await app(secondAccessPath, ownerToken, control.id, { method: 'DELETE' });
+  await write(memberPath, { status: 'active' }, 'PATCH');
+  await activate((await write(accessPath)).code);
+  console.log('Owner and member demo passed: owner operations, trainer restrictions, activation expiry and replay, concurrent claims, isolated gym records, fees, attendance, plans, and revocation.');
+  console.log('Activated demo member: ' + fixtureEmail);
 }
 
 assert.equal(await rpc('striva_owner_demo_guard', {}), 'striva_owner_demo_20261208', 'The isolated demo database marker is missing.');

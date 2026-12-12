@@ -131,19 +131,6 @@ export function OwnerLayout() {
   if (!workspace || workspace.userId !== user?.id) return <OwnerAccessDenied />;
   if (!workspace.organizationId) return workspace.role === 'Platform Super Admin' ? <Navigate to="/platform" replace /> : <OwnerAccessDenied />;
 
-  if (workspace.role === 'Trainer' && path !== '/owner/assigned') {
-    return <Navigate to="/owner/assigned" replace />;
-  }
-  if (workspace.role !== 'Trainer' && path === '/owner/assigned') {
-    return <Navigate to="/owner/trainers" replace />;
-  }
   if (path === '/owner/staff' && workspace.role !== 'Organization Owner') return <Navigate to="/owner/dashboard" replace />;
-  if (workspace.role !== 'Trainer') return <OwnerShell workspace={workspace} />;
-  return (
-    <>
-      <GymSwitcher key={workspace.organizationId} gyms={workspace.gyms ?? []}
-        currentGym={workspace.organizationId} onSwitch={switchGym} />
-      <Outlet context={workspace} />
-    </>
-  );
+  return <OwnerShell workspace={workspace} />;
 }

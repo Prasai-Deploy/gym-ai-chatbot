@@ -83,9 +83,11 @@ import { organizationRouter } from '../modules/organization';
 import { analyticsRouter } from '../modules/analytics';
 import { attendanceRouter } from '../modules/attendance';
 import { trainerRouter } from '../modules/trainer';
+import { memberPortalRouter } from '../modules/organization/memberPortal.routes';
 
 // Domain Routes
 app.use('/api/v1/identity', identityRouter);
+app.use('/api/v1/member', memberPortalRouter);
 app.use('/api/v1/admin/exercises', adminExerciseRouter);
 app.use('/api/v1/admin/workouts', adminWorkoutRouter);
 app.use('/api/v1/admin', adminRouter);
