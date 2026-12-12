@@ -1,8 +1,8 @@
 # STRIVA V2
 
-STRIVA is a multi-gym management application for gym owners, trainers, and platform administrators. Owners have a gym workspace for member records, trainer assignments, attendance, and operational analytics. Trainers sign in to see their own active assignments. Members have no app workspace.
+STRIVA is a multi-gym management application with a Gym Owner workspace and a read-only Member workspace. Owners manage member records, trainer assignments, attendance, fees, and operations. Members see their own gym records after activating their membership with a gym-issued ID and code. Platform administration is an internal workspace.
 
-The public landing page is at `/`, with proposed monthly gym plans under `/#pricing`. The pricing section describes future packaging and has no subscription activation. Existing staff accounts sign in at `/login`.
+The public landing page is at `/`, with proposed monthly gym plans under `/#pricing`. The pricing section describes future packaging and has no subscription activation. Gym owners sign in at `/login`. Members sign in at `/member/login` or activate a membership at `/member/activate`.
 
 The staff MVP includes member onboarding, trainer assignment, attendance, manual dues and payment records, gym exports, staff-authored workout and diet plans, gym switching, and platform gym setup. Consumer fitness, chat, automated coaching, subscription checkout, and payment webhooks are retired from the running app. Historical records are retained.
 

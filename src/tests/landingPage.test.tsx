@@ -8,7 +8,7 @@ vi.mock('../context/AuthContext', () => {
 });
 
 describe('public homepage', () => {
-  it('renders the gym landing page at the root with a staff sign-in link', () => {
+  it('renders the gym landing page with both sign-in links', () => {
     const page = renderToStaticMarkup(
       <MemoryRouter initialEntries={['/']}><AppRouter /></MemoryRouter>,
     );
@@ -18,6 +18,7 @@ describe('public homepage', () => {
     expect(page).toContain('Trainer assignments');
     expect(page).toContain('id="staff-access"');
     expect(page).toContain('href="/login"');
+    expect(page).toContain('href="/member/login"');
   });
 
   it('shows the three monthly per-gym plans and their capacity and feature differences', () => {

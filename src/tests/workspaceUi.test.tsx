@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({
   user: { id: 'staff-fixture' } as { id: string } | null,
   access: vi.fn(),
-  trainer: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -15,7 +14,6 @@ vi.mock('../context/AuthContext', () => ({
 }));
 vi.mock('../lib/supabase', () => ({ supabase: { auth: {} } }));
 vi.mock('../features/owner/hooks/useOwnerAccess', () => ({ useOwnerAccess: fixture.access }));
-vi.mock('../features/owner/hooks/useOwnerTrainers', () => ({ useTrainerDetail: fixture.trainer }));
 vi.mock('react-router-dom', async importActual => {
   const router = await importActual<typeof import('react-router-dom')>();
   return { ...router, Navigate: ({ to }: { to: string }) => <span data-destination={to} /> };
@@ -23,7 +21,6 @@ vi.mock('react-router-dom', async importActual => {
 
 import { Login } from '../components/Login';
 import { OwnerLayout } from '../features/owner/layout/OwnerLayout';
-import { AssignedMembersPage } from '../features/owner/pages/AssignedMembersPage';
 import { OwnerMetricsSection } from '../features/owner/components/OwnerMetricsSection';
 import { Drawer } from '../design-system/components/Drawer';
 
@@ -44,7 +41,6 @@ function renderWorkspace(path: string) {
       <Route element={<OwnerLayout />}>
         <Route path="/owner/members" element={<p>Gym-wide member management</p>} />
         <Route path="/owner/staff" element={<p>Owner staff access controls</p>} />
-        <Route path="/owner/assigned" element={<AssignedMembersPage />} />
       </Route>
     </Routes>,
     path,
@@ -76,7 +72,7 @@ describe('staff screens', () => {
   it('provides email and password sign-in and password recovery', () => {
     fixture.user = null;
     const screen = render(<Login />, '/login');
-    expect(screen).toContain('Staff sign-in');
+    expect(screen).toContain('Gym Owner sign-in');
     expect(screen).toContain('type="password"');
     expect(screen).toContain('type="email"');
     expect(screen).toContain('Forgot password?');
@@ -93,41 +89,36 @@ describe('staff screens', () => {
   it('lists the owner destinations, mobile menu, and account sign-out in the shared workspace', () => {
     fixture.access.mockReturnValue({ data: workspace('Organization Owner') });
     const screen = renderWorkspace('/owner/members');
-    for (const name of ['Overview', 'Members', 'Fees', 'Attendance', 'Trainers', 'Staff', 'Analytics', 'Sign out', 'Open workspace menu']) {
+    for (const name of ['Overview', 'Fees', 'Attendance', 'Trainers', 'Staff', 'Analytics', 'Sign out', 'Open workspace menu']) {
       expect(screen).toContain(name);
     }
+    expect(screen).toContain('href="/owner/members"');
     expect(screen).toContain('aria-current="page"');
     expect(screen).not.toMatch(/\/owner\/(billing|advisor)|\/v3\//);
   });
 
-  it('sends trainers to their own roster instead of rendering gym-wide pages', () => {
-    fixture.access.mockReturnValue({ data: workspace('Trainer') });
+  it('denies trainer-only accounts access to gym-wide pages', () => {
+    fixture.access.mockReturnValue({ error: { status: 403 } });
     const screen = renderWorkspace('/owner/members');
-    expect(screen).toContain('data-destination="/owner/assigned"');
+    expect(screen).toContain('Gym Owner access required');
     expect(screen).not.toContain('Gym-wide member management');
-    expect(fixture.trainer).not.toHaveBeenCalled();
   });
 
   it('shows staff access controls only in a verified organization owner workspace', () => {
     fixture.access.mockReturnValue({ data: workspace('Organization Owner') });
     expect(renderWorkspace('/owner/staff')).toContain('Owner staff access controls');
-    fixture.access.mockReturnValue({ data: workspace('Trainer') });
-    expect(renderWorkspace('/owner/staff')).toContain('data-destination="/owner/assigned"');
+    fixture.access.mockReturnValue({ error: { status: 403 } });
+    expect(renderWorkspace('/owner/staff')).toContain('Gym Owner access required');
     fixture.access.mockReturnValue({ data: workspace('Platform Super Admin') });
     expect(renderWorkspace('/owner/staff')).toContain('data-destination="/owner/dashboard"');
   });
 
-  it('shows only the returned roster and no assignment controls to trainers', () => {
-    fixture.access.mockReturnValue({ data: workspace('Trainer') });
-    fixture.trainer.mockReturnValue({ data: { assignedMembers: [{
-      assignmentId: 'assignment', name: 'Assigned Fixture', assignedAt: '2026-11-01',
-    }] } });
-    const screen = renderWorkspace('/owner/assigned');
-    expect(fixture.trainer).toHaveBeenCalledExactlyOnceWith(fixture.user?.id);
-    expect(screen).toContain('Assigned Fixture');
-    expect(screen).toContain('Sign out');
-    expect(screen).not.toContain('Open workspace menu');
-    expect(screen).not.toMatch(/Unassign|Assign member|Edit member/i);
+  it('offers members activation and password recovery at their own sign-in', () => {
+    fixture.user = null;
+    const screen = render(<Login portal="member" />, '/member/login');
+    expect(screen).toContain('Member sign-in');
+    expect(screen).toContain('Forgot password?');
+    expect(screen).toContain('href="/member/activate"');
   });
 
   it('allows verified owners and clears access on 403 even with cached workspace data', () => {
@@ -146,16 +137,15 @@ describe('staff screens', () => {
     expect(screen).not.toContain('Gym-wide member management');
   });
 
-  it('shows gym choices with their roles on the trainer workspace', () => {
+  it('shows the verified gym choices in the owner workspace', () => {
     fixture.access.mockReturnValue({ data: {
-      ...workspace('Trainer', 'west'),
-      gyms: [{ id: 'east', name: 'East Gym', role: 'Organization Owner' }, { id: 'west', name: 'West Gym', role: 'Trainer' }],
+      ...workspace('Organization Owner', 'west'),
+      gyms: [{ id: 'east', name: 'East Gym', role: 'Organization Owner' }, { id: 'west', name: 'West Gym', role: 'Organization Owner' }],
     } });
-    fixture.trainer.mockReturnValue({ data: { assignedMembers: [] } });
-    const screen = renderWorkspace('/owner/assigned');
+    const screen = renderWorkspace('/owner/members');
     expect(screen).toContain('Gym workspace');
-    expect(screen).toContain('East Gym · Organization Owner');
-    expect(screen).toContain('West Gym · Trainer');
-    expect(screen).toContain('Switch gym');
+    expect(screen).toContain('aria-label="Gym switcher"');
+    expect(screen).toContain('<option value="east">East Gym</option>');
+    expect(screen).toContain('<option value="west" selected="">West Gym</option>');
   });
 });

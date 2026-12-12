@@ -3,15 +3,17 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../design-system/components/Button';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { authReturnFromLoginSearch, authReturnPath } from '../lib/authReturn';
+import { authReturnFromLoginSearch, authReturnPath, memberAuthReturn } from '../lib/authReturn';
 
-export function Login() {
+export function Login({ portal = 'owner' }: { portal?: 'owner' | 'member' }) {
   const { user, loading, rehydrate } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const recovery = new URLSearchParams(location.search).get('recovery') === '1';
+  const params = new URLSearchParams(location.search);
+  const recovery = params.get('recovery') === '1';
+  const member = portal === 'member';
   const previous = (location.state as { from?: { pathname?: unknown; search?: unknown } } | null)?.from;
-  const from = previous || recovery
+  const from = member ? memberAuthReturn(previous?.pathname ?? params.get('returnTo')) : previous || recovery
     ? authReturnPath(previous?.pathname, previous?.search)
     : authReturnFromLoginSearch(location.search);
   const [resetRequested, setResetRequested] = useState(false);
@@ -36,13 +38,13 @@ export function Login() {
         navigate(from, { replace: true });
       } else if (resetRequested) {
         const result = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: window.location.origin + '/auth/callback?flow=recovery',
+          redirectTo: window.location.origin + '/auth/callback?flow=' + (member ? 'member-recovery' : 'recovery'),
         });
         if (result.error) throw result.error;
         setNotice('If an account exists, check your email for a password reset link.');
       } else {
         const result = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (result.error || !result.data.session || !await rehydrate()) throw new Error('Staff sign-in failed');
+        if (result.error || !result.data.session || !await rehydrate()) throw new Error('Sign-in failed');
         navigate(from, { replace: true });
       }
     } catch {
@@ -56,8 +58,7 @@ export function Login() {
     <main className="staff-auth grid place-items-center bg-staff-canvas px-4 py-8">
       <section aria-labelledby="staff-login" className="w-full max-w-md rounded-2xl border border-staff-line bg-staff-surface p-6 sm:p-8">
         <div className="owner-brand"><span aria-hidden="true">S</span>STRIVA</div>
-        <h1 id="staff-login" className="staff-page-heading mt-5">{recovery ? 'Set a new password' : resetRequested ? 'Reset your password' : 'Staff sign-in'}</h1>
-        {!recovery && !resetRequested && <p className="mt-2 text-sm text-staff-muted">Access your gym workspace with your staff account.</p>}
+        <h1 id="staff-login" className="staff-page-heading mt-5">{recovery ? 'Set a new password' : resetRequested ? 'Reset your password' : member ? 'Member sign-in' : 'Gym Owner sign-in'}</h1>
         <form onSubmit={submit} className="mt-6 space-y-4">
           {!recovery && (
             <label className="block text-sm">Email
@@ -78,7 +79,16 @@ export function Login() {
             {resetRequested ? 'Back to sign-in' : 'Forgot password?'}
           </button>
         )}
-        {!recovery && !resetRequested && <Link to="/gym-setup" className="flex min-h-11 items-center text-sm text-staff-accent-text underline">Set up a new gym</Link>}
+        {!recovery && !resetRequested && (
+          <div className="flex flex-wrap gap-x-4">
+            <Link to={member ? '/member/activate' : '/gym-setup'} className="flex min-h-11 items-center text-sm text-staff-accent-text underline">
+              {member ? 'Activate membership' : 'Set up a new gym'}
+            </Link>
+            <Link to={member ? '/login' : '/member/login'} className="flex min-h-11 items-center text-sm text-staff-accent-text underline">
+              {member ? 'Gym Owner sign-in' : 'Member sign-in'}
+            </Link>
+          </div>
+        )}
       </section>
     </main>
   );

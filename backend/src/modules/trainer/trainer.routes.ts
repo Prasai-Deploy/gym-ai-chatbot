@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '@middleware/auth';
 import { tenantMiddleware } from '@middleware/tenant.middleware';
-import { OWNER_WORKSPACE_ROLES, STAFF_WORKSPACE_ROLES, requireRoles } from '@middleware/rbac.middleware';
+import { OWNER_WORKSPACE_ROLES, requireRoles } from '@middleware/rbac.middleware';
 import {
   getTrainers,
   getTrainerDetail,
@@ -21,10 +21,9 @@ trainerRouter.get(
   getTrainers
 );
 
-// A trainer can view only their own assignments.
 trainerRouter.get(
   '/:trainerUserId',
-  requireRoles(STAFF_WORKSPACE_ROLES),
+  requireRoles(OWNER_WORKSPACE_ROLES),
   getTrainerDetail
 );
 

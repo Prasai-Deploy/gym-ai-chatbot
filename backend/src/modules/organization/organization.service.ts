@@ -116,7 +116,7 @@ export class OrganizationService {
       throw new ForbiddenError('Platform Super Admin role cannot be granted through organization invitations');
     }
 
-    if (!ALLOWED_INVITE_ROLES.includes(targetRole)) {
+    if (targetRole !== 'Organization Owner') {
       throw new ValidationError(`Invalid role '${dto.roleKey}' specified for invitation`);
     }
 
@@ -175,7 +175,7 @@ export class OrganizationService {
       throw new NotFoundError('Invalid invitation token');
     }
 
-    if (!ALLOWED_INVITE_ROLES.includes(invitation.role_key as UserRole)) {
+    if (invitation.role_key !== 'Organization Owner') {
       throw new ForbiddenError('Invitation contains an unauthorized role');
     }
 

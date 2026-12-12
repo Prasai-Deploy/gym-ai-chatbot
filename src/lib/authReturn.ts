@@ -1,8 +1,14 @@
 export const DEFAULT_AUTH_RETURN = '/owner';
 const internalRoutes = new Set([
   '/owner', '/owner/dashboard', '/owner/members', '/owner/attendance',
-  '/owner/trainers', '/owner/analytics', '/owner/assigned', '/owner/fees', '/owner/staff', '/platform', '/staff/invite', '/gym-setup',
+  '/owner/trainers', '/owner/analytics', '/owner/fees', '/owner/staff', '/platform', '/gym-setup',
 ]);
+
+export const MEMBER_HOME = '/member';
+
+export function memberAuthReturn(path: unknown): string {
+  return path === '/member/activate' ? path : MEMBER_HOME;
+}
 
 const memberUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -19,6 +25,10 @@ export function authReturnPath(path: unknown, search?: unknown): string {
 }
 
 export function loginPathForAuthReturn(path: string, search: string): string {
+  if (path === MEMBER_HOME || path.startsWith(MEMBER_HOME + '/')) {
+    const destination = memberAuthReturn(path);
+    return destination === MEMBER_HOME ? '/member/login' : '/member/login?' + new URLSearchParams({ returnTo: destination });
+  }
   const returnTo = authReturnPath(path, search);
   return returnTo === DEFAULT_AUTH_RETURN ? '/login' : '/login?' + new URLSearchParams({ returnTo });
 }

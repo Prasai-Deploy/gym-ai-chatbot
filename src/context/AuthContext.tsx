@@ -13,7 +13,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  logout: () => Promise<void>;
+  logout: (destination?: '/login' | '/member/login') => Promise<void>;
   rehydrate: () => Promise<User | null>;
 }
 
@@ -67,7 +67,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (sessionUserId.current !== nextId) queryClient.clear();
         sessionUserId.current = nextId;
         setUser(mapSupabaseUser(session?.user));
-        if (event === 'PASSWORD_RECOVERY') window.location.replace('/login?recovery=1');
+        if (event === 'PASSWORD_RECOVERY') {
+          const flow = new URLSearchParams(window.location.search).get('flow');
+          window.location.replace(flow === 'member-recovery' ? '/member/login?recovery=1' : '/login?recovery=1');
+        }
       });
 
       return () => {
@@ -78,12 +81,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [rehydrate, queryClient]);
 
-  const logout = async () => {
+  const logout = async (destination: '/login' | '/member/login' = '/login') => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     queryClient.clear();
     setUser(null);
-    window.location.href = '/login';
+    window.location.href = destination;
   };
 
   return (

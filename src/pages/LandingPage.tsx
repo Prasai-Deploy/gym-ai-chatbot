@@ -33,9 +33,9 @@ export function LandingPage() {
           <nav className="landing-nav" aria-label="Main navigation">
             <a className="landing-nav-desktop" href="#features">Features</a>
             <a className="landing-nav-pricing" href="#pricing">Pricing</a>
-            <a className="landing-nav-desktop" href="#staff-access">Staff access</a>
+            <a className="landing-nav-desktop" href="#staff-access">Sign in</a>
           </nav>
-          <Link className="landing-button landing-button-outline" to="/login">Staff sign-in</Link>
+          <Link className="landing-button landing-button-outline" to="/member/login">Member sign-in</Link>
         </div>
       </header>
 
@@ -45,11 +45,11 @@ export function LandingPage() {
             <p className="landing-label">Gym management software</p>
             <h1 id="landing-title">Run your gym.<br /><span>Keep your team in sync.</span></h1>
             <p className="landing-intro">
-              Manage member records, trainer assignments, and daily attendance in one workspace for your staff.
+              Manage member records, trainer assignments, and attendance. Members can check their own records and plans online.
             </p>
             <div className="landing-actions">
-              <Link className="landing-button landing-button-primary" to="/login">Sign in to workspace</Link>
-              <a className="landing-button landing-button-plain" href="#features">Explore features</a>
+              <Link className="landing-button landing-button-primary" to="/login">Gym Owner sign-in</Link>
+              <Link className="landing-button landing-button-plain" to="/member/login">Member sign-in</Link>
             </div>
           </div>
 
@@ -94,9 +94,9 @@ export function LandingPage() {
 
         <section id="staff-access" className="landing-container landing-access" aria-labelledby="access-title">
           <div>
-            <h2 id="access-title">Staff access by role</h2>
-            <p className="landing-access-intro">Members are managed by staff and don’t need an account.</p>
-            <Link className="landing-button landing-button-primary" to="/login">Staff sign-in</Link>
+            <h2 id="access-title">Your STRIVA workspace</h2>
+            <Link className="landing-button landing-button-primary" to="/login">Gym Owner sign-in</Link>
+            <Link className="landing-button landing-button-plain" to="/member/login">Member sign-in</Link>
           </div>
           <dl className="landing-roles">
             <div>
@@ -104,8 +104,8 @@ export function LandingPage() {
               <dd>Oversee member records, trainers, attendance, and gym analytics.</dd>
             </div>
             <div>
-              <dt>Trainers</dt>
-              <dd>View the members currently assigned to you.</dd>
+              <dt>Gym members</dt>
+              <dd>View your membership, dues, visits, and workout and diet plans.</dd>
             </div>
           </dl>
         </section>

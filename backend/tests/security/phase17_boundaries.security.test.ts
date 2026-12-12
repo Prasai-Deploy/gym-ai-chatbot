@@ -53,7 +53,7 @@ describe('Phase 17 organization and workout boundaries', () => {
 
   it.each([
     ['active', 'Member', false, null],
-    ['active', 'Trainer', false, 'Trainer'],
+    ['active', 'Trainer', false, null],
     ['suspended', 'Gym Manager', false, null],
     ['inactive', 'Organization Owner', false, null],
     ['suspended', 'Member', true, 'Organization Owner'],

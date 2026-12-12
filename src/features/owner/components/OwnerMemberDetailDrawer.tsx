@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { MemberPortalAccess } from '../../../design-system/owner/MemberPortalAccess';
 import { organizationApi } from '../../../api/organizationApi';
 import { Drawer } from '../../../design-system/components/Drawer';
 import { Badge } from '../../../design-system/components/Badge';
@@ -206,6 +207,10 @@ export const OwnerMemberDetailDrawer: React.FC<OwnerMemberDetailDrawerProps> = (
                     </div>
                   </>
                 ) : <Button type="button" variant="outline" onClick={() => setConfirmStatus(true)}>{statusAction}</Button>}
+              {workspace?.role === 'Organization Owner' && workspace.organizationId && (
+                <MemberPortalAccess key={workspace.organizationId + member.id} memberId={member.id}
+                  gymId={workspace.organizationId} email={member.email} />
+              )}
                 {changeStatus.isError && <p role="alert" className="text-sm text-staff-danger">{changeStatus.error.message}</p>}
                 {notice && <p role="status" className="text-sm text-staff-positive">{notice}</p>}
               </div>

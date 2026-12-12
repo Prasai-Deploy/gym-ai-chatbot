@@ -1,8 +1,8 @@
-# STRIVA V2 staff API
+# STRIVA V2 gym and member API
 
 ## Identity and tenant authorization
 
-Staff sign in with email and password. Password reset links use `/auth/callback?flow=recovery`.
+Owners and members sign in with email and password. The owner reset flow uses `/auth/callback?flow=recovery`. The member reset flow uses `/auth/callback?flow=member-recovery`.
 
 Before sign-in, `GET /api/v1/public-config` supplies `supabaseUrl` and `supabasePublishableKey`. The response uses `Cache-Control: no-store` and returns `503` when the public settings are unavailable.
 
@@ -15,18 +15,18 @@ Staff endpoints under `/api/v1` require a bearer token verified with Supabase Au
   "success": true,
   "data": {
     "userId": "<verified Auth user ID>",
-    "role": "Trainer",
+    "role": "Organization Owner",
     "organizationId": "<verified organization ID>",
     "gyms": [
-      { "id": "<verified organization ID>", "name": "West Gym", "role": "Trainer" }
+      { "id": "<verified organization ID>", "name": "West Gym", "role": "Organization Owner" }
     ]
   }
 }
 ```
 
-The supported roles are `Organization Owner`, `Trainer`, and `Platform Super Admin`. A platform administrator without a selected gym may receive a null organization ID. Missing or invalid authentication returns `401`. A user without qualifying staff access receives `403`.
+The workspace accepts `Organization Owner` and `Platform Super Admin`. A platform administrator without a selected gym may receive a null organization ID. Missing or invalid authentication returns `401`. An account without qualifying access receives `403`.
 
-The workspace lists gym choices based on direct ownership and active owner or trainer membership. Staff can pass `organization_id` to select a gym and receive their role in that gym. After verification, the app sends the selected gym in `X-Organization-ID` on requests for the current workspace, including roster, attendance, fees, plans, analytics, and notifications. The server rechecks the selection and role on each request. An unassigned, suspended, or conflicting selection returns `403`.
+The workspace lists gym choices based on direct ownership and active owner membership. Owners can pass `organization_id` to select a gym and receive their role in that gym. After verification, the app sends the selected gym in `X-Organization-ID` on current workspace requests. The server rechecks the selection and role on each request. An unassigned, suspended, or conflicting selection returns `403`.
 
 When an expired session sends staff back to sign-in, the client retains the allowed workspace route. A Fees link can retain one canonical member UUID. Access to the ledger is checked again after sign-in.
 
@@ -35,9 +35,9 @@ When an expired session sends staff back to sign-in, the client retains the allo
 | Route family | Scope |
 | --- | --- |
 | `/organizations`, `/organizations/current`, and explicit organization paths | Verified owners and scoped platform administrators. Includes member and staff records, branding, and location reads. |
-| `POST /organizations/invitations/accept` | Verified signed-in invitee. Only owner and trainer invitations can grant staff access. |
+| `POST /organizations/invitations/accept` | Verified signed-in owner invitee. |
 | `/organizations/current/notifications` | Verified owners and scoped platform administrators. |
-| `GET /trainers/:trainerUserId` | Verified owners and scoped platform administrators, or the signed-in trainer reading their own roster. |
+| `GET /trainers/:trainerUserId` | Verified owners and scoped platform administrators. |
 | `GET /trainers`, `POST /trainers/assignments`, `DELETE /trainers/assignments/:assignmentId` | Verified owners and scoped platform administrators. |
 | `/attendance` and attendance aliases under `/analytics` | Verified owners and scoped platform administrators. Check-ins reject members and supplied locations outside the verified gym. |
 | `/analytics` operational views | Verified owners and scoped platform administrators. Owner metrics page through tenant-scoped inputs so counts include rows beyond a single Data API page. Retained reports cover attendance, workouts, and nutrition. |
@@ -70,6 +70,24 @@ On create or edit, pass both `membershipStartDate` and `membershipDurationMonths
 New members default to active. Membership status accepts `active` or `inactive`; renewal dates use `YYYY-MM-DD`. Matching name and contact within a gym produces `409` on a manual create or contact change. CSV import also flags a name-only match for review. Invalid data returns `400`, out-of-scope member IDs return `404` on edits, and oversized uploads return `413 CSV_TOO_LARGE`.
 
 `POST /attendance/checkin` and `GET /attendance/history` accept `memberId` or the legacy `userId`. `POST /trainers/assignments` accepts `trainerUserId` with either `memberId` or the legacy `memberUserId`. Trainer and attendance responses include the canonical member ID where available. Owner attendance analytics count accountless and linked members.
+
+### Member portal
+
+The owner hands the member their existing gym member ID and a one-time code. The member signs in or creates an account with the email on the gym record. Configure Supabase email confirmation and allow the app’s `/auth/callback` URL for signup and recovery. Access is linked to the verified Auth user ID after activation.
+
+| Method and path under `/api/v1` | Response |
+| --- | --- |
+| `GET /organizations/current/members/:memberId/portal-access` | Owner only. Returns `status` and the pending code’s `expiresAt`, when present. |
+| `POST /organizations/current/members/:memberId/portal-access` | Owner only. Returns `201` with `memberId`, one-time `code`, `status` and `expiresAt`. Replaces a pending code. An already activated record returns `409`. |
+| `DELETE /organizations/current/members/:memberId/portal-access` | Owner only. Revokes the portal link and any outstanding code. Returns `status: inactive`. |
+| `POST /member/activate` | Verified account. Accepts `memberId` and `code` and returns `gymId`. Invalid IDs, codes and email mismatches return `403`. After ten attempts in 15 minutes, requests return `429` until the window resets. |
+| `GET /member/gyms` | Returns the signed-in member’s activated gyms with `id` and `name`. |
+| `GET /member/gyms/:gymId/summary` | Returns the member’s ID, name, status, valid-through date, and gym timezone. |
+| `GET /member/gyms/:gymId/fees` | Returns INR paise totals, dues, and member-facing history. Accepts `page` and `historyPage`, 20 entries each. |
+| `GET /member/gyms/:gymId/attendance` | Returns check-in and checkout history in pages of 20, with `hasMore`. |
+| `GET /member/gyms/:gymId/plans` | Returns current staff-authored workout and diet plans. |
+
+Responses use the standard `success` and `data` envelope and private, non-cacheable responses. Codes expire after seven days and are stored as digests. Each gym read resolves the member from the verified session and portal link, with `403` for a gym that the account cannot access. Revocation takes effect on the next API request. Inactive and expired memberships remain visible to linked accounts.
 
 ### Front-desk attendance reporting
 
@@ -144,7 +162,7 @@ Payment methods are `cash`, `upi`, and `bank_transfer`. Dates use `YYYY-MM-DD`. 
 
 ### Staff-authored member plans
 
-Gym owners can view and edit plans for members of their gym. Trainers can view and edit plans only for their actively assigned, active members. Plans use the gym membership UUID, including for members without a login. Each member can have a current workout plan and a current diet plan.
+Gym owners can view and edit plans for members of their gym. Plans use the gym membership UUID, including for members without a login. Each member can have a current workout plan and a current diet plan. Activated members can view their own plans in the member portal.
 
 | Method and path under `/api/v1/organizations/current` | Behavior |
 | --- | --- |

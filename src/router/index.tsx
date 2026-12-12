@@ -9,7 +9,8 @@ const Login = lazy(() => import('../components/Login').then(module => ({ default
 const GymSetup = lazy(() => import('../pages/GymSetup').then(module => ({ default: module.GymSetup })));
 const MemberCallback = lazy(() => import('../pages/MemberCallback').then(module => ({ default: module.MemberCallback })));
 const AuthCallback = lazy(() => import('../pages/AuthCallback').then(module => ({ default: module.AuthCallback })));
-const AcceptStaffInvite = lazy(() => import('../pages/AcceptStaffInvite').then(module => ({ default: module.AcceptStaffInvite })));
+const MemberActivation = lazy(() => import('../features/member/MemberActivation').then(module => ({ default: module.MemberActivation })));
+const MemberWorkspace = lazy(() => import('../features/member/MemberWorkspace').then(module => ({ default: module.MemberWorkspace })));
 const OwnerLayout = lazy(() => import('../features/owner/layout/OwnerLayout').then(module => ({ default: module.OwnerLayout })));
 const PlatformAdminPage = lazy(() => import('../features/platform/PlatformAdminPage').then(module => ({ default: module.PlatformAdminPage })));
 const OwnerDashboardPage = lazy(() => import('../features/owner/pages/OwnerDashboardPage').then(module => ({ default: module.OwnerDashboardPage })));
@@ -19,7 +20,6 @@ const OwnerAttendancePage = lazy(() => import('../features/owner/pages/OwnerAtte
 const OwnerTrainersPage = lazy(() => import('../features/owner/pages/OwnerTrainersPage').then(module => ({ default: module.OwnerTrainersPage })));
 const OwnerStaffPage = lazy(() => import('../features/owner/pages/OwnerStaffPage').then(module => ({ default: module.OwnerStaffPage })));
 const OwnerAnalyticsPage = lazy(() => import('../features/owner/pages/OwnerAnalyticsPage').then(module => ({ default: module.OwnerAnalyticsPage })));
-const AssignedMembersPage = lazy(() => import('../features/owner/pages/AssignedMembersPage').then(module => ({ default: module.AssignedMembersPage })));
 
 const previousWorkspacePaths = [
   ['/admin/members', '/owner/members'],
@@ -38,7 +38,10 @@ export function AppRouter() {
           <Route path="/login" element={<Login />} />
           <Route path="/gym-setup" element={<GymSetup />} />
           <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/staff/invite" element={<AcceptStaffInvite />} />
+          <Route path="/member/login" element={<Login portal="member" />} />
+          <Route path="/member/activate" element={<MemberActivation />} />
+          <Route path="/member" element={<MemberWorkspace />} />
+          <Route path="/staff/invite" element={<Navigate to="/login" replace />} />
           <Route path="/platform" element={<ProtectedRoute><PlatformAdminPage /></ProtectedRoute>} />
           <Route path="/owner" element={<ProtectedRoute><OwnerLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="/owner/dashboard" replace />} />
@@ -49,7 +52,7 @@ export function AppRouter() {
             <Route path="trainers" element={<OwnerTrainersPage />} />
             <Route path="staff" element={<OwnerStaffPage />} />
             <Route path="analytics" element={<OwnerAnalyticsPage />} />
-            <Route path="assigned" element={<AssignedMembersPage />} />
+            <Route path="assigned" element={<Navigate to="/owner/trainers" replace />} />
             <Route path="*" element={<Navigate to="/owner" replace />} />
           </Route>
         </Route>
